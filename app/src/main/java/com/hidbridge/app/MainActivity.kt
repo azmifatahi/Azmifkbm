@@ -10,6 +10,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -19,13 +20,17 @@ import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.Mouse
 import androidx.compose.material.icons.filled.SettingsRemote
 import androidx.compose.material.icons.filled.TextSnippet
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -96,6 +101,7 @@ private val destinations = listOf(
 private fun AppRoot(vm: MainViewModel) {
     val snackbar = remember { SnackbarHostState() }
     val toast by vm.toast.collectAsStateWithLifecycle()
+    val update by vm.updateState.collectAsStateWithLifecycle()
     var selected by rememberSaveable { mutableStateOf(0) }
 
     // One-shot toast messages (import/export errors, update availability…)
@@ -105,8 +111,46 @@ private fun AppRoot(vm: MainViewModel) {
         vm.consumeToast()
     }
 
-    // Automatic update check on every launch.
+    // Automatic update check on every launch — when GitHub has a newer
+    // release the dialog pops up by itself, on ANY tab, and the update
+    // downloads + installs straight from the app.
     LaunchedEffect(Unit) { vm.checkForUpdates() }
+
+    update.available?.let { info ->
+        AlertDialog(
+            onDismissRequest = { vm.dismissUpdate() },
+            title = { Text("يتوفر تحديث جديد — ${info.version}") },
+            text = {
+                Column {
+                    Text(
+                        "نزّله وثبّته مباشرة من هنا. نفس التوقيع تماماً، " +
+                            "التثبيت يتم فوق النسخة الحالية بدون فقدان بياناتك."
+                    )
+                    update.downloading?.let { pct ->
+                        Text(
+                            "جاري التحميل… $pct%",
+                            color = MaterialTheme.colorScheme.primary,
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
+                    update.error?.let { msg ->
+                        Text(msg, color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = { vm.downloadUpdate() },
+                    enabled = update.downloading == null
+                ) {
+                    Text(if (update.downloading != null) "جاري التحميل…" else "تحديث الآن")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { vm.dismissUpdate() }) { Text("لاحقاً") }
+            }
+        )
+    }
 
     val dark = isSystemInDarkTheme()
 

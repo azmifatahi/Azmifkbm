@@ -8,43 +8,53 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 
-val AccentBlue = Color(0xFF4F8CFF)
-val AccentMint = Color(0xFF7CF7C1)
-val AccentViolet = Color(0xFF9B7BFF)
-val GlassLight = Color(0xCCFFFFFF)
-val GlassDark = Color(0x66141B33)
+// ---------------------------------------------------------------------------
+// Two brand colors — used consistently across both themes:
+//   1) Blue  (primary / actions / focus)
+//   2) Mint  (success / connected / highlights)
+// ---------------------------------------------------------------------------
+val AccentBlue = Color(0xFF4F8CFF)      // light-mode primary
+val AccentBlueDark = Color(0xFF7FA9FF)  // dark-mode primary (brighter on dark)
+val AccentMint = Color(0xFF7CF7C1)      // shared accent (both themes)
+
+val GlassLight = Color(0xE6FFFFFF)      //90% white — readable over gradient
+val GlassDark = Color(0xE6141B33)       //90% navy — readable over gradient
+val GlassBorderLight = Color(0x594F8CFF)
+val GlassBorderDark = Color(0x4D7FA9FF)
 
 private val LightColors = lightColorScheme(
     primary = AccentBlue,
     onPrimary = Color.White,
     secondary = AccentMint,
     onSecondary = Color(0xFF04240F),
-    tertiary = AccentViolet,
+    tertiary = AccentBlue,
     background = Color(0xFFF3F6FB),
     onBackground = Color(0xFF101528),
-    surface = Color(0xF7FFFFFF),
+    surface = Color(0xFFFFFFFF),
     onSurface = Color(0xFF101528),
-    surfaceVariant = Color(0x99FFFFFF),
-    onSurfaceVariant = Color(0xFF44506E),
-    outline = Color(0x3344506E)
+    surfaceVariant = Color(0xFFE8EDF9),
+    onSurfaceVariant = Color(0xFF3D4866),
+    outline = Color(0xFF9AA5C4),
+    error = Color(0xFFD32F2F)
 )
 
 private val DarkColors = darkColorScheme(
-    primary = Color(0xFF7FA9FF),
-    onPrimary = Color(0xFF0B1020),
+    primary = AccentBlueDark,
+    onPrimary = Color(0xFF08101F),
     secondary = AccentMint,
     onSecondary = Color(0xFF04240F),
-    tertiary = Color(0xFFB79BFF),
+    tertiary = AccentBlueDark,
     background = Color(0xFF0B1020),
     onBackground = Color(0xFFEAF0FF),
-    surface = Color(0xE6141B33),
+    surface = Color(0xFF151C36),
     onSurface = Color(0xFFEAF0FF),
-    surfaceVariant = Color(0x331E2745),
-    onSurfaceVariant = Color(0xFF9FB0D8),
-    outline = Color(0x559FB0D8)
+    surfaceVariant = Color(0xFF212B4E),
+    onSurfaceVariant = Color(0xFFBFCBF0),   // bright enough to read on navy
+    outline = Color(0xFF5A6794),            // visible borders in dark mode
+    error = Color(0xFFFF8A80)
 )
 
-/** Ambient gradient backgrounds (light & dark). */
+/** Ambient gradient backgrounds (light & dark) — same two-color identity. */
 fun backgroundBrush(dark: Boolean): Brush =
     if (dark) {
         Brush.verticalGradient(

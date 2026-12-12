@@ -105,6 +105,8 @@ class AndroidTvRemoteClient(
         const val TV_INPUT = 178
         const val SETTINGS = 176
         const val SEARCH = 84
+        const val BRIGHTNESS_UP = 221
+        const val BRIGHTNESS_DOWN = 220
         const val MEDIA_PLAY = 126
         const val MEDIA_PAUSE = 127
         const val MEDIA_RECORD = 130

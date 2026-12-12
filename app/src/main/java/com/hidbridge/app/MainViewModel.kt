@@ -14,6 +14,7 @@ import com.hidbridge.app.transport.TransportState
 import com.hidbridge.app.transport.TransportTarget
 import com.hidbridge.app.transport.WifiZeroInstallTransport
 import com.hidbridge.app.update.AppUpdater
+import com.hidbridge.app.wifi.AndroidTvRemoteClient
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -377,6 +378,24 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /**
+     * Advanced TV keys (source / power / guide / info / settings / search).
+     * Wi-Fi mode sends the real Android keycode; Bluetooth mode maps to the
+     * closest HID equivalent (or no-ops when the HID spec has none).
+     */
+    fun pressTvKey(keyCode: Int) {
+        when (_mode.value) {
+            Mode.WIFI -> viewModelScope.launch { wifi.sendKeyCode(keyCode) }
+            Mode.BLUETOOTH -> {
+                val stroke = when (keyCode) {
+                    AndroidTvRemoteClient.Key.SETTINGS -> HidKeymapTranslator.Special.MENU
+                    else -> null
+                }
+                if (stroke != null) bluetooth.sendKeyStroke(stroke.usage, stroke.shift)
+            }
+        }
+    }
+
     // ------------------------------------------------------------------
     // Auto-update
     // ------------------------------------------------------------------
@@ -423,6 +442,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 } else {
                     _updateState.value = _updateState.value.copy(downloading = null)
                     updater.install(file)
+                    // Installer is now in front — close our dialog.
+                    _updateState.value = _updateState.value.copy(available = null)
                 }
             } catch (e: Exception) {
                 Log.w(TAG, "download failed", e)

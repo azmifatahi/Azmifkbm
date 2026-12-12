@@ -254,5 +254,19 @@ class WifiZeroInstallTransport(
         if (bit(HidDescriptor.Consumer.AC_HOME)) add(AndroidTvRemoteClient.Key.HOME)
         if (bit(HidDescriptor.Consumer.AC_BACK)) add(AndroidTvRemoteClient.Key.BACK)
         if (bit(HidDescriptor.Consumer.AC_EXIT)) add(AndroidTvRemoteClient.Key.HOME)
+        if (bit(HidDescriptor.Consumer.CHANNEL_UP)) add(AndroidTvRemoteClient.Key.CHANNEL_UP)
+        if (bit(HidDescriptor.Consumer.CHANNEL_DOWN)) add(AndroidTvRemoteClient.Key.CHANNEL_DOWN)
+        if (bit(HidDescriptor.Consumer.BRIGHTNESS_UP)) add(AndroidTvRemoteClient.Key.BRIGHTNESS_UP)
+        if (bit(HidDescriptor.Consumer.BRIGHTNESS_DOWN)) add(AndroidTvRemoteClient.Key.BRIGHTNESS_DOWN)
+    }
+
+    /**
+     * Sends a raw Android keycode (TV_INPUT, POWER, GUIDE, INFO, SETTINGS…).
+     * Used by the advanced remote keys — Wi-Fi mode only; Bluetooth mode
+     * falls back to the closest HID equivalents in the ViewModel.
+     */
+    fun sendKeyCode(keyCode: Int) {
+        if (mode != Mode.TV) return
+        tvClient.sendKey(keyCode)
     }
 }

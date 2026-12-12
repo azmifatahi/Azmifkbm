@@ -15,19 +15,28 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Input
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.PowerSettingsNew
+import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.VolumeDown
@@ -52,6 +61,7 @@ import com.hidbridge.app.hid.HidDescriptor
 import com.hidbridge.app.hid.HidKeymapTranslator
 import com.hidbridge.app.transport.TransportState
 import com.hidbridge.app.ui.GlassPanel
+import com.hidbridge.app.wifi.AndroidTvRemoteClient
 
 /**
  * Comprehensive TV remote: circular D-pad with a centre OK, plus Back / Home /
@@ -62,8 +72,10 @@ import com.hidbridge.app.ui.GlassPanel
 @Composable
 fun TvRemoteScreen(vm: MainViewModel) {
     val connection by vm.connectionState.collectAsStateWithLifecycle()
+    val mode by vm.mode.collectAsStateWithLifecycle()
     val haptics = LocalHapticFeedback.current
     val connected = connection == TransportState.CONNECTED
+    val wifiMode = mode == MainViewModel.Mode.WIFI
 
     fun tap(block: () -> Unit) {
         haptics.performHapticFeedback(
@@ -75,6 +87,7 @@ fun TvRemoteScreen(vm: MainViewModel) {
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
         horizontalAlignment = Alignment.CenterHorizontally
@@ -213,6 +226,48 @@ fun TvRemoteScreen(vm: MainViewModel) {
             }
         }
 
+        // ---------------- channel / picture ----------------
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            RemoteButton("قناة +", Icons.Default.Add, enabled = connected) {
+                tap { vm.sendConsumerBit(HidDescriptor.Consumer.CHANNEL_UP) }
+            }
+            RemoteButton("قناة −", Icons.Default.Remove, enabled = connected) {
+                tap { vm.sendConsumerBit(HidDescriptor.Consumer.CHANNEL_DOWN) }
+            }
+            RemoteButton(
+                "مصدر", Icons.Default.Input,
+                enabled = connected && wifiMode
+            ) { tap { vm.pressTvKey(AndroidTvRemoteClient.Key.TV_INPUT) } }
+            RemoteButton(
+                "دليل", Icons.Default.List,
+                enabled = connected && wifiMode
+            ) { tap { vm.pressTvKey(AndroidTvRemoteClient.Key.GUIDE) } }
+            RemoteButton(
+                "معلومات", Icons.Default.Info,
+                enabled = connected && wifiMode
+            ) { tap { vm.pressTvKey(AndroidTvRemoteClient.Key.INFO) } }
+        }
+
+        // ---------------- power / settings ----------------
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            RemoteButton(
+                "طاقة", Icons.Default.PowerSettingsNew,
+                enabled = connected && wifiMode
+            ) { tap { vm.pressTvKey(AndroidTvRemoteClient.Key.POWER) } }
+            RemoteButton(
+                "إعدادات", Icons.Default.Settings,
+                enabled = connected
+            ) { tap { vm.pressTvKey(AndroidTvRemoteClient.Key.SETTINGS) } }
+        }
+
+        if (connected && !wifiMode) {
+            Text(
+                "المصدر والطاقة والدليل في وضع الواي فاي — والقناة والصوت والوسائط تعمل في الوضعين",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
         if (!connected) {
             Text(
                 "غير متصل — افتح قسم الاتصال أولاً",
@@ -248,22 +303,33 @@ private fun DPadButton(
 }
 
 @Composable
-private fun RemoteButton(label: String, icon: ImageVector, onClick: () -> Unit) {
+private fun RemoteButton(
+    label: String,
+    icon: ImageVector,
+    enabled: Boolean = true,
+    onClick: () -> Unit
+) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
             .clip(RoundedCornerShape(16.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
-            .clickable(onClick = onClick)
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (enabled) 0.6f else 0.3f))
+            .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 10.dp)
     ) {
         Icon(
             icon,
             contentDescription = label,
-            tint = MaterialTheme.colorScheme.onSurface,
+            tint = if (enabled) MaterialTheme.colorScheme.onSurface
+            else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f),
             modifier = Modifier.size(24.dp)
         )
         Spacer(Modifier.height(4.dp))
-        Text(label, style = MaterialTheme.typography.labelSmall)
+        Text(
+            label,
+            style = MaterialTheme.typography.labelSmall,
+            color = if (enabled) MaterialTheme.colorScheme.onSurface
+            else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f)
+        )
     }
 }

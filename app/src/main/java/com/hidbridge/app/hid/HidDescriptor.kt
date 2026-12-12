@@ -11,9 +11,10 @@ package com.hidbridge.app.hid
  *  - **Report ID 2 — Mouse** (4 bytes: buttons, X, Y, wheel)
  *    Relative movement + left/right/middle buttons + scroll wheel.
  *
- *  - **Report ID 3 — Consumer Control** (2 bytes little-endian bit mask)
+ *  - **Report ID 3 — Consumer Control** (3 bytes little-endian bit mask)
  *    Volume up/down, mute, play/pause, next/prev track, stop, record,
- *    fast-forward, rewind, eject, AC Home, AC Back, AC Exit.
+ *    fast-forward, rewind, eject, AC Home, AC Back, AC Exit,
+ *    channel up/down and brightness up/down.
  *
  *  Navigation keys (arrows / OK / Back / Home / Menu) are sent through the
  *  keyboard report (Report ID 1) using the standard Generic Desktop usages —
@@ -28,7 +29,7 @@ object HidDescriptor {
 
     const val KEYBOARD_REPORT_SIZE: Int = 8
     const val MOUSE_REPORT_SIZE: Int = 4
-    const val CONSUMER_REPORT_SIZE: Int = 2
+    const val CONSUMER_REPORT_SIZE: Int = 3
 
     /** Modifier bit masks (byte 0 of the keyboard report). */
     const val MOD_NONE: Int = 0x00
@@ -67,6 +68,10 @@ object HidDescriptor {
         const val AC_HOME = 13
         const val AC_BACK = 14
         const val AC_EXIT = 15
+        const val CHANNEL_UP = 16
+        const val CHANNEL_DOWN = 17
+        const val BRIGHTNESS_UP = 18
+        const val BRIGHTNESS_DOWN = 19
     }
 
     /**
@@ -148,7 +153,7 @@ object HidDescriptor {
         0x15, 0x00,                    //   Logical Minimum (0)
         0x25, 0x01,                    //   Logical Maximum (1)
         0x75, 0x01,                    //   Report Size (1)
-        (0x95).toByte(), 0x10,                    //   Report Count (16)
+        (0x95).toByte(), 0x14,                    //   Report Count (20)
         0x0A, 0xE9.toByte(), 0x00,     //   Usage (Volume Increment)
         0x0A, 0xEA.toByte(), 0x00,     //   Usage (Volume Decrement)
         0x0A, 0xE2.toByte(), 0x00,     //   Usage (Mute)
@@ -165,7 +170,13 @@ object HidDescriptor {
         0x0A, 0x23.toByte(), 0x02,     //   Usage (AC Home)
         0x0A, 0x24.toByte(), 0x02,     //   Usage (AC Back)
         0x0A, 0x04.toByte(), 0x02,     //   Usage (AC Exit)
-        (0x81).toByte(), 0x02,         //   Input (Data, Variable, Absolute) — 16-bit mask
+        0x0A, 0x9C.toByte(), 0x00,     //   Usage (Channel Increment)
+        0x0A, 0x9D.toByte(), 0x00,     //   Usage (Channel Decrement)
+        0x0A, 0x6F.toByte(), 0x00,     //   Usage (Brightness Increment)
+        0x0A, 0x70.toByte(), 0x00,     //   Usage (Brightness Decrement)
+        (0x81).toByte(), 0x02,         //   Input (Data, Variable, Absolute) —20-bit mask
+        (0x95).toByte(), 0x04,                    //   Report Count (4)
+        (0x81).toByte(), 0x03,         //   Input (Constant) — pad to24 bits (3 bytes)
         (0xC0).toByte()                // End Collection
     )
 
@@ -188,10 +199,11 @@ object HidDescriptor {
         wheel.coerceIn(-127, 127).toByte()
     )
 
-    /** Builds a 2-byte little-endian consumer-control report from a bit mask. */
+    /** Builds a 3-byte little-endian consumer-control report from a bit mask. */
     fun consumerReport(bitMask: Int): ByteArray = byteArrayOf(
         (bitMask and 0xFF).toByte(),
-        ((bitMask shr 8) and 0xFF).toByte()
+        ((bitMask shr 8) and 0xFF).toByte(),
+        ((bitMask shr 16) and 0xFF).toByte()
     )
 
     /** Single consumer bit (e.g. [Consumer.VOLUME_UP]) → ready-to-send report. */
