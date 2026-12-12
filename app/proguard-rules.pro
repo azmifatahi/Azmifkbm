@@ -11,6 +11,10 @@
 # Ktor (CIO server)
 -dontwarn io.ktor.**
 -keep class io.ktor.** { *; }
+# slf4j-api comes with Ktor but Android has no JVM binding — the impl classes
+# (org.slf4j.impl.*) are intentionally absent and the calls no-op.
+-dontwarn org.slf4j.**
+-dontwarn org.slf4j.impl.**
 -keep class org.slf4j.** { *; }
 
 # BouncyCastle
