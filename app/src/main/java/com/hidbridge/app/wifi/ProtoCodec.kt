@@ -27,7 +27,8 @@ class ProtoWriter {
     private fun writeVarint(value: Long) {
         var v = value
         while (true) {
-            if (v and 0x7FL == 0L) {
+            // Canonical varint: emit the final byte once it fits in 7 bits.
+            if (v in 0L..127L) {
                 out.write(v.toInt())
                 return
             }
