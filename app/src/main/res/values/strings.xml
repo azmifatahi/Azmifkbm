@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">هيد بريدج</string>
+    <string name="app_full_name">HidBridge — كيبورد وماوس وريموت</string>
+
+    <!-- Bottom navigation -->
+    <string name="nav_connection">الاتصال</string>
+    <string name="nav_keyboard">الكيبورد</string>
+    <string name="nav_touchpad">اللمس</string>
+    <string name="nav_remote">الريموت</string>
+    <string name="nav_snippets">الاختصارات</string>
+
+    <!-- Connection -->
+    <string name="status_connected">متصل</string>
+    <string name="status_scanning">جاري البحث</string>
+    <string name="status_disconnected">غير متصل</string>
+    <string name="mode_bluetooth">بلوتوث HID</string>
+    <string name="mode_wifi">واي فاي</string>
+    <string name="btn_connect">اتصال</string>
+    <string name="btn_disconnect">قطع الاتصال</string>
+    <string name="btn_scan">بحث عن أجهزة</string>
+    <string name="btn_pair_mode">تفعيل وضع الاقتران</string>
+    <string name="empty_devices">لا توجد أجهزة — ابدأ البحث أولاً</string>
+
+    <!-- Keyboard -->
+    <string name="kb_target_lang">لغة الجهاز المستقبل:</string>
+    <string name="kb_lang_english">إنجليزي</string>
+    <string name="kb_lang_arabic">عربي</string>
+    <string name="kb_type_here">اكتب هنا…</string>
+    <string name="kb_send">إرسال</string>
+    <string name="kb_clear">مسح</string>
+    <string name="kb_switch_layout">تبديل العربية/الإنجليزية</string>
+    <string name="kb_send_lang_switch">إرسال اختصار تغيير اللغة</string>
+
+    <!-- Snippets -->
+    <string name="snippets_title">اختصارات النصوص</string>
+    <string name="snippets_add">إضافة اختصار</string>
+    <string name="snippets_search">بحث في الاختصارات…</string>
+    <string name="snippets_empty">لا توجد اختصارات بعد — أضف اختصارك الأول</string>
+    <string name="snippets_trigger">الاختصار (1–3 أحرف)</string>
+    <string name="snippets_expansion">النص الكامل</string>
+    <string name="snippets_save">حفظ</string>
+    <string name="snippets_delete">حذف</string>
+    <string name="snippets_export">تصدير JSON</string>
+    <string name="snippets_import">استيراد JSON</string>
+
+    <!-- Touchpad -->
+    <string name="touch_hint">اسحب بإصبع واحد للتحريك • إصبعان = يمين • إصبعان للتمرير</string>
+    <string name="touch_left">نقر يسار</string>
+    <string name="touch_right">نقر يمين</string>
+    <string name="touch_speed">سرعة الماوس</string>
+
+    <!-- Remote -->
+    <string name="remote_back">رجوع</string>
+    <string name="remote_home">الرئيسية</string>
+    <string name="remote_menu">القائمة</string>
+    <string name="remote_vol_up">صوت +</string>
+    <string name="remote_vol_down">صوت −</string>
+    <string name="remote_mute">كتم</string>
+    <string name="remote_play_pause">تشغيل/إيقاف</string>
+
+    <!-- Updater -->
+    <string name="update_available">يتوفر تحديث جديد</string>
+    <string name="update_current">الإصدار الحالي</string>
+    <string name="update_latest">أحدث إصدار</string>
+    <string name="update_now">تحديث الآن</string>
+    <string name="update_later">لاحقاً</string>
+    <string name="update_downloading">جاري التحميل…</string>
+    <string name="update_install">تثبيت التحديث</string>
+    <string name="update_uptoate">أنت على أحدث إصدار</string>
+</resources>

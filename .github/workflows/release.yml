@@ -1,0 +1,120 @@
+# Release pipeline — the auto-update backbone.
+#
+# Push a tag like `v1.2.0` (or run this workflow manually with a version)
+# and GitHub Actions will:
+#   1. stamp VERSION_NAME / VERSION_CODE into gradle.properties,
+#   2. build the signed release APK,
+#   3. publish a GitHub Release with the APK attached.
+#
+# The in-app updater (AppUpdater) polls
+# https://api.github.com/repos/<GITHUB_REPO>/releases/latest, compares the tag
+# with the running version, downloads the APK and hands it to the system
+# installer — same signature on every release, so upgrades install in place.
+name: Release APK
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to release (e.g. 1.1.0 — the v prefix is optional)"
+        required: true
+        default: "1.0.1"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build & publish release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Resolve version
+        id: ver
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            RAW="${{ github.event.inputs.version }}"
+          else
+            RAW="${GITHUB_REF_NAME}"
+          fi
+          TAG="v${RAW#v}"
+          VERSION="${TAG#v}"
+          IFS='.' read -r MAJ MIN PAT <<< "$VERSION"
+          MAJ=${MAJ:-0}; MIN=${MIN:-0}; PAT=${PAT:-0}
+          CODE=$(( MAJ * 10000 + MIN * 100 + PAT ))
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "name=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "code=$CODE" >> "$GITHUB_OUTPUT"
+          echo "Releasing $TAG (versionCode $CODE)"
+
+      - name: Stamp version into gradle.properties
+        run: |
+          sed -i "s/^VERSION_NAME=.*/VERSION_NAME=${{ steps.ver.outputs.name }}/" gradle.properties
+          sed -i "s/^VERSION_CODE=.*/VERSION_CODE=${{ steps.ver.outputs.code }}/" gradle.properties
+          grep -E "^VERSION_" gradle.properties
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.7"
+
+      - name: Install Android SDK platform 35
+        run: |
+          SDKMANAGER="sdkmanager"
+          if ! command -v sdkmanager > /dev/null 2>&1; then
+            SDKMANAGER="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
+          fi
+          yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+          "$SDKMANAGER" "platforms;android-35" "build-tools;34.0.0" > /dev/null
+
+      - name: Restore custom keystore (optional)
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            mkdir -p keystore
+            echo "$KEYSTORE_B64" | base64 -d > keystore/upload.jks
+            echo "Using repository-secret keystore"
+          else
+            echo "Using committed keystore (keystore/release.p12) — same signature every release"
+          fi
+
+      - name: Build signed release APK
+        env:
+          KEYSTORE_FILE: ${{ secrets.KEYSTORE_B64 != '' && 'keystore/upload.jks' || '' }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD || 'hidbridge' }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS || 'release' }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD || 'hidbridge' }}
+        run: gradle :app:assembleRelease --no-daemon --stacktrace
+
+      - name: Collect APK
+        run: |
+          mkdir -p dist
+          APK=$(ls app/build/outputs/apk/release/app-release*.apk | head -n1)
+          cp "$APK" "dist/HidBridge-${{ steps.ver.outputs.tag }}.apk"
+          ls -lh dist/
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.ver.outputs.tag }}
+          name: HidBridge ${{ steps.ver.outputs.tag }}
+          generate_release_notes: true
+          files: dist/*.apk
+          body: |
+            ## التحديث التلقائي
+            حدّث التطبيق من داخله: قسم **الاتصال ← يتوفر تحديث جديد ← تحديث الآن**.
+            (نفس التوقيع تماماً — التثبيت يتم فوق النسخة الحالية بدون حذف بياناتك)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -1,0 +1,458 @@
+package com.hidbridge.app
+
+import android.app.Application
+import android.util.Log
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.hidbridge.app.data.SnippetEntity
+import com.hidbridge.app.data.SnippetsRepository
+import com.hidbridge.app.hid.HidKeymapTranslator
+import com.hidbridge.app.transport.BluetoothHidTransport
+import com.hidbridge.app.transport.DeviceKind
+import com.hidbridge.app.transport.InputTransportManager
+import com.hidbridge.app.transport.TransportState
+import com.hidbridge.app.transport.TransportTarget
+import com.hidbridge.app.transport.WifiZeroInstallTransport
+import com.hidbridge.app.update.AppUpdater
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+/**
+ * Single source of truth for the whole UI: connection modes, transports,
+ * snippet database, keyboard composition buffer, touchpad settings and the
+ * auto-updater.
+ *
+ * All transports are released in [onCleared] (Bluetooth profile proxy, TV
+ * sockets, Ktor bridge) so nothing leaks when the Activity dies.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class MainViewModel(app: Application) : AndroidViewModel(app) {
+
+    companion object {
+        private const val TAG = "MainViewModel"
+    }
+
+    // ------------------------------------------------------------------
+    // Transports
+    // ------------------------------------------------------------------
+    val bluetooth = BluetoothHidTransport(app)
+    val wifi = WifiZeroInstallTransport(app)
+
+    enum class Mode { BLUETOOTH, WIFI }
+
+    private val _mode = MutableStateFlow(Mode.BLUETOOTH)
+    val mode: StateFlow<Mode> = _mode
+
+    val activeTransport: StateFlow<InputTransportManager> = _mode.map { m ->
+        when (m) {
+            Mode.BLUETOOTH -> bluetooth
+            Mode.WIFI -> wifi
+        }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, bluetooth)
+
+    val connectionState: StateFlow<TransportState> =
+        combine(_mode, bluetooth.state, wifi.state) { m, bt, wf ->
+            if (m == Mode.BLUETOOTH) bt else wf
+        }.stateIn(viewModelScope, SharingStarted.Eagerly, TransportState.DISCONNECTED)
+
+    val statusMessage: StateFlow<String> =
+        combine(_mode, bluetooth.statusMessage, wifi.statusMessage) { m, bt, wf ->
+            if (m == Mode.BLUETOOTH) bt else wf
+        }.stateIn(viewModelScope, SharingStarted.Eagerly, "غير متصل")
+
+    val currentTarget: StateFlow<TransportTarget?> =
+        combine(_mode, bluetooth.currentTarget, wifi.currentTarget) { m, bt, wf ->
+            if (m == Mode.BLUETOOTH) bt else wf
+        }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    fun setMode(mode: Mode) {
+        if (_mode.value == mode) return
+        // Only disconnect the pipe we are leaving — full teardown (profile
+        // proxies, sockets, NSD, bridge) happens in onCleared(). This keeps
+        // switching between modes instant and safe.
+        when (mode) {
+            Mode.WIFI -> bluetooth.disconnect()
+            Mode.BLUETOOTH -> {
+                wifi.disconnect()
+                wifi.discovery.stop()
+            }
+        }
+        _mode.value = mode
+    }
+
+    fun discover() {
+        viewModelScope.launch {
+            when (_mode.value) {
+                Mode.BLUETOOTH -> bluetooth.discover()
+                Mode.WIFI -> wifi.discover()
+            }
+        }
+    }
+
+    /** Reads the pipe directly from [_mode] — avoids stateIn propagation races. */
+    private fun currentTransport(): InputTransportManager =
+        when (_mode.value) {
+            Mode.BLUETOOTH -> bluetooth
+            Mode.WIFI -> wifi
+        }
+
+    fun connect(target: TransportTarget) {
+        val transport = currentTransport()
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            transport.connect(target)
+        }
+    }
+
+    fun disconnect() = currentTransport().disconnect()
+
+    /** Convenience targets used by the Connection Hub quick actions. */
+    fun connectLaptopWithoutBluetooth() {
+        val target = TransportTarget(
+            id = "bridge",
+            name = "جسر المتصفح (Laptop)",
+            kind = DeviceKind.LAPTOP,
+            host = "local"
+        )
+        _mode.value = Mode.WIFI
+        connect(target)
+    }
+
+    fun submitPairingCode(code: String) = wifi.submitPairingCode(code)
+    fun cancelPairing() = wifi.cancelPairing()
+
+    // ------------------------------------------------------------------
+    // Snippets
+    // ------------------------------------------------------------------
+    val snippetsRepo = SnippetsRepository.fromContext(app)
+
+    val snippets: StateFlow<List<SnippetEntity>> = snippetsRepo.observeAll()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    private val _snippetQuery = MutableStateFlow("")
+    val snippetQuery: StateFlow<String> = _snippetQuery
+
+    val searchedSnippets: StateFlow<List<SnippetEntity>> = _snippetQuery
+        .flatMapLatest { q ->
+            if (q.isBlank()) snippetsRepo.observeAll() else snippetsRepo.observeSearch(q)
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    fun setSnippetQuery(q: String) {
+        _snippetQuery.value = q
+    }
+
+    fun saveSnippet(trigger: String, expansion: String) {
+        viewModelScope.launch {
+            try {
+                snippetsRepo.save(SnippetEntity(trigger = trigger.trim(), expansion = expansion))
+            } catch (e: IllegalArgumentException) {
+                Log.w(TAG, "save rejected: ${e.message}")
+                _toast.value = e.message ?: "تحقق من البيانات"
+            }
+        }
+    }
+
+    fun deleteSnippet(snippet: SnippetEntity) {
+        viewModelScope.launch { snippetsRepo.delete(snippet) }
+    }
+
+    fun exportSnippets(onDone: (String) -> Unit) {
+        viewModelScope.launch {
+            try {
+                val json = snippetsRepo.exportJson()
+                onDone(json)
+            } catch (e: Exception) {
+                _toast.value = "فشل التصدير: ${e.message}"
+            }
+        }
+    }
+
+    fun importSnippets(uri: android.net.Uri, onDone: (Int) -> Unit) {
+        viewModelScope.launch {
+            try {
+                val n = snippetsRepo.importFrom(uri, getApplication())
+                _toast.value = "تم استيراد $n اختصار"
+                onDone(n)
+            } catch (e: Exception) {
+                _toast.value = "فشل الاستيراد: ${e.message}"
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Keyboard composition (buffer + instant snippet suggestions)
+    // ------------------------------------------------------------------
+    private val _keyboardLang = MutableStateFlow(HidKeymapTranslator.TargetLayout.ENGLISH)
+    val keyboardLang: StateFlow<HidKeymapTranslator.TargetLayout> = _keyboardLang
+
+    private val _autoSwitchLayout = MutableStateFlow(true)
+    val autoSwitchLayout: StateFlow<Boolean> = _autoSwitchLayout
+
+    private val _buffer = MutableStateFlow("")
+    val buffer: StateFlow<String> = _buffer
+
+    val suggestions: StateFlow<List<SnippetEntity>> = _buffer
+        .flatMapLatest { b ->
+            if (b.isEmpty()) flowOf(emptyList())
+            else snippetsRepo.observeMatchSuffix(b)
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(3_000), emptyList())
+
+    private val _toast = MutableStateFlow<String?>(null)
+    val toast: StateFlow<String?> = _toast
+
+    fun consumeToast() {
+        _toast.value = null
+    }
+
+    /** Switches the composing language; optionally tells the host to switch too. */
+    fun toggleKeyboardLang() {
+        val next = when (_keyboardLang.value) {
+            HidKeymapTranslator.TargetLayout.ENGLISH -> HidKeymapTranslator.TargetLayout.ARABIC
+            HidKeymapTranslator.TargetLayout.ARABIC -> HidKeymapTranslator.TargetLayout.ENGLISH
+        }
+        _keyboardLang.value = next
+        when (_mode.value) {
+            Mode.BLUETOOTH -> {
+                bluetooth.targetLayout = next
+                if (_autoSwitchLayout.value && bluetooth.isRegistered.value) {
+                    // Alt+Shift — the shortcut Windows/Linux TVs also accept.
+                    bluetooth.sendModifiers(
+                        HidKeymapTranslator.Special.ALT_SHIFT_MODIFIERS,
+                        holdMs = 150
+                    )
+                }
+            }
+            Mode.WIFI -> {
+                if (_autoSwitchLayout.value && wifi.state.value == TransportState.CONNECTED) {
+                    wifi.sendLayoutSwitch(winSpace = true)
+                }
+            }
+        }
+    }
+
+    fun setAutoSwitchLayout(enabled: Boolean) {
+        _autoSwitchLayout.value = enabled
+    }
+
+    /** Appends one composed character (from the on-screen keyboard). */
+    fun typeChar(text: String) {
+        if (_buffer.value.length < 2_000) {
+            _buffer.value += text
+        }
+    }
+
+    fun backspace() {
+        val b = _buffer.value
+        if (b.isEmpty()) return
+        // Drop the whole ligature when present.
+        val cut = when {
+            b.length >= 2 && b.takeLast(2) in setOf("لا", "لأ", "لإ", "لآ") -> 2
+            else -> 1
+        }
+        _buffer.value = b.dropLast(cut)
+    }
+
+    fun clearBuffer() {
+        _buffer.value = ""
+    }
+
+    /**
+     * Commits the buffer to the target device.
+     * When the tail matches a snippet trigger the trigger is replaced by its
+     * expansion and the whole text goes out **in one batch** (per the
+     * spec: press the suggestion or Space to expand).
+     *
+     * @param commitChar appended after the (possibly expanded) text, e.g. " " or "\n".
+     * @param expand false sends the buffer verbatim (explicit send button).
+     */
+    fun commitBuffer(commitChar: String = "", expand: Boolean = true) {
+        val raw = _buffer.value
+        if (raw.isEmpty() && commitChar.isEmpty()) return
+        viewModelScope.launch {
+            val match = if (expand) snippetsRepo.matchSuffix(raw) else null
+            val text = when {
+                match != null -> raw.dropLast(match.trigger.length) + match.expansion + commitChar
+                else -> raw + commitChar
+            }
+            sendText(text)
+            if (match != null) {
+                snippetsRepo.incrementUsage(match.id)
+            }
+            _buffer.value = ""
+        }
+    }
+
+    /** Tapping an instant suggestion: expand that snippet and send now. */
+    fun applySuggestion(snippet: SnippetEntity) {
+        val raw = _buffer.value
+        viewModelScope.launch {
+            val text = if (raw.endsWith(snippet.trigger)) {
+                raw.dropLast(snippet.trigger.length) + snippet.expansion
+            } else {
+                snippet.expansion
+            }
+            sendText(text)
+            snippetsRepo.incrementUsage(snippet.id)
+            _buffer.value = ""
+        }
+    }
+
+    /** Sends [text] through the active pipe (never expands). */
+    fun sendText(text: String) {
+        if (text.isEmpty()) return
+        currentTransport().sendText(text)
+    }
+
+    // ------------------------------------------------------------------
+    // Touchpad
+    // ------------------------------------------------------------------
+    private val _mouseSensitivity = MutableStateFlow(1.0f)
+    val mouseSensitivity: StateFlow<Float> = _mouseSensitivity
+
+    fun setMouseSensitivity(value: Float) {
+        _mouseSensitivity.value = value.coerceIn(0.2f, 3.0f)
+    }
+
+    /** Relative pointer motion from the touchpad (sensitivity already applied). */
+    fun moveMouse(dx: Float, dy: Float) {
+        val ix = dx.toInt().coerceIn(-127, 127)
+        val iy = dy.toInt().coerceIn(-127, 127)
+        if (ix == 0 && iy == 0) return
+        when (_mode.value) {
+            Mode.BLUETOOTH -> bluetooth.enqueueMouseMove(ix, iy)
+            Mode.WIFI -> viewModelScope.launch {
+                wifi.sendMouseReport(0, ix, iy, 0)
+            }
+        }
+    }
+
+    /** Left/right/middle click. */
+    fun clickMouse(buttonBit: Int) {
+        when (_mode.value) {
+            Mode.BLUETOOTH -> bluetooth.sendMouseTap(buttonBit)
+            Mode.WIFI -> viewModelScope.launch {
+                wifi.sendMouseReport(buttonBit, 0, 0, 0)
+                wifi.sendMouseReport(0, 0, 0, 0)
+            }
+        }
+    }
+
+    /** Vertical scroll steps from a two-finger drag. */
+    fun wheel(steps: Int) {
+        if (steps == 0) return
+        when (_mode.value) {
+            Mode.BLUETOOTH -> bluetooth.enqueueMouseMove(0, 0, steps)
+            Mode.WIFI -> viewModelScope.launch {
+                wifi.sendMouseReport(0, 0, 0, steps)
+            }
+        }
+    }
+
+    /** Sends one translated key stroke (arrows, OK, back, menu…). */
+    fun pressKeyStroke(stroke: HidKeymapTranslator.KeyStroke) {
+        when (_mode.value) {
+            Mode.BLUETOOTH -> bluetooth.sendKeyStroke(stroke.usage, stroke.shift)
+            Mode.WIFI -> viewModelScope.launch {
+                wifi.sendKeyStroke(stroke.usage, stroke.shift)
+            }
+        }
+    }
+
+    /** Sends one consumer-control bit (volume, media, home, back…). */
+    fun sendConsumerBit(position: Int) {
+        when (_mode.value) {
+            Mode.BLUETOOTH -> bluetooth.sendConsumerTap(position)
+            Mode.WIFI -> viewModelScope.launch {
+                wifi.sendConsumerReport(1 shl position)
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Auto-update
+    // ------------------------------------------------------------------
+    val updater = AppUpdater(app)
+
+    data class UpdateState(
+        val checking: Boolean = false,
+        val available: AppUpdater.UpdateInfo? = null,
+        val downloading: Int? = null,
+        val error: String? = null
+    )
+
+    private val _updateState = MutableStateFlow(UpdateState())
+    val updateState: StateFlow<UpdateState> = _updateState
+
+    /** Called once when the app starts — fully automatic update check. */
+    fun checkForUpdates() {
+        if (_updateState.value.checking || _updateState.value.available != null) return
+        viewModelScope.launch {
+            _updateState.value = UpdateState(checking = true)
+            val info = updater.checkForUpdate()
+            _updateState.value = UpdateState(available = info)
+            if (info != null) {
+                _toast.value = "يتوفر تحديث جديد: ${info.version}"
+            }
+        }
+    }
+
+    fun downloadUpdate() {
+        val info = _updateState.value.available ?: return
+        viewModelScope.launch {
+            try {
+                _updateState.value = _updateState.value.copy(downloading = 0, error = null)
+                updater.download(info.apkUrl).collect { pct ->
+                    _updateState.value = _updateState.value.copy(downloading = pct)
+                }
+                val file = updater.downloadedFile()
+                if (!updater.canInstall()) {
+                    _updateState.value = _updateState.value.copy(
+                        downloading = null,
+                        error = "اسمح بتثبيت التطبيقات من هذا التطبيق أولاً"
+                    )
+                    updater.openInstallPermission()
+                } else {
+                    _updateState.value = _updateState.value.copy(downloading = null)
+                    updater.install(file)
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "download failed", e)
+                _updateState.value = _updateState.value.copy(
+                    downloading = null,
+                    error = "فشل التحميل: ${e.message}"
+                )
+            }
+        }
+    }
+
+    fun dismissUpdate() {
+        _updateState.value = _updateState.value.copy(available = null)
+    }
+
+    // ------------------------------------------------------------------
+    // Lifecycle
+    // ------------------------------------------------------------------
+    override fun onCleared() {
+        // Close Bluetooth sockets/proxies, TV sockets, NSD and the bridge.
+        try {
+            bluetooth.release()
+        } catch (e: Exception) {
+            Log.w(TAG, "bt release failed", e)
+        }
+        try {
+            wifi.release()
+        } catch (e: Exception) {
+            Log.w(TAG, "wifi release failed", e)
+        }
+        super.onCleared()
+    }
+}

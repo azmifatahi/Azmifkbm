@@ -1,0 +1,23 @@
+*.iml
+.gradle
+/local.properties
+/.idea
+.DS_Store
+/build
+/captures
+.externalNativeBuild
+.cxx
+
+# Android build outputs
+app/build/
+build/
+dist/
+
+# Generated keystore copy (release.p12 is committed on purpose — see README)
+keystore/release.jks
+
+# Keystore secrets (never commit custom keystores)
+keystore/upload.jks
+keystore/upload.p12
+*.keystore
+!keystore/release.p12

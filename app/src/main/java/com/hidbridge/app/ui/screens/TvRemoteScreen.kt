@@ -1,0 +1,269 @@
+package com.hidbridge.app.ui.screens
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.MenuBook
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.filled.VolumeDown
+import androidx.compose.material.icons.filled.VolumeOff
+import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.hidbridge.app.MainViewModel
+import com.hidbridge.app.hid.HidDescriptor
+import com.hidbridge.app.hid.HidKeymapTranslator
+import com.hidbridge.app.transport.TransportState
+import com.hidbridge.app.ui.GlassPanel
+
+/**
+ * Comprehensive TV remote: circular D-pad with a centre OK, plus Back / Home /
+ * Menu, volume up-down / mute and play-pause. Everything is routed through the
+ * active transport — Bluetooth HID sends keyboard arrows + consumer-control
+ * bits; Wi-Fi mode speaks Android TV Remote keycodes.
+ */
+@Composable
+fun TvRemoteScreen(vm: MainViewModel) {
+    val connection by vm.connectionState.collectAsStateWithLifecycle()
+    val haptics = LocalHapticFeedback.current
+    val connected = connection == TransportState.CONNECTED
+
+    fun tap(block: () -> Unit) {
+        haptics.performHapticFeedback(
+            androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove
+        )
+        if (connected) block()
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        GlassPanel(cornerRadius = 20.dp, modifier = Modifier.fillMaxWidth()) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.MenuBook, null, tint = MaterialTheme.colorScheme.primary)
+                    Spacer(Modifier.width(8.dp))
+                    Text("ريموت التلفاز", fontWeight = FontWeight.Bold)
+                }
+                Text(
+                    if (connected) "متصل ✓" else "غير متصل",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (connected) MaterialTheme.colorScheme.secondary
+                    else MaterialTheme.colorScheme.error
+                )
+            }
+        }
+
+        Spacer(Modifier.height(4.dp))
+
+        // ---------------- circular D-pad ----------------
+        Box(
+            modifier = Modifier
+                .size(280.dp)
+                .clip(CircleShape)
+                .background(
+                    if (MaterialTheme.colorScheme.background.red < 0.5f)
+                        MaterialTheme.colorScheme.surface
+                    else MaterialTheme.colorScheme.surface.copy(alpha = 0.85f)
+                )
+                .border(2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.3f), CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            // Up
+            DPadButton(
+                icon = Icons.Default.KeyboardArrowUp,
+                contentDescription = "أعلى",
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 18.dp)
+            ) { tap { vm.pressKeyStroke(HidKeymapTranslator.Special.UP) } }
+
+            // Down
+            DPadButton(
+                icon = Icons.Default.KeyboardArrowDown,
+                contentDescription = "أسفل",
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 18.dp)
+            ) { tap { vm.pressKeyStroke(HidKeymapTranslator.Special.DOWN) } }
+
+            // Left
+            DPadButton(
+                icon = Icons.Default.KeyboardArrowLeft,
+                contentDescription = "يسار",
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .padding(start = 18.dp)
+            ) { tap { vm.pressKeyStroke(HidKeymapTranslator.Special.LEFT) } }
+
+            // Right
+            DPadButton(
+                icon = Icons.Default.KeyboardArrowRight,
+                contentDescription = "يمين",
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(end = 18.dp)
+            ) { tap { vm.pressKeyStroke(HidKeymapTranslator.Special.RIGHT) } }
+
+            // OK (centre)
+            Box(
+                modifier = Modifier
+                    .size(96.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.2f))
+                    .border(2.dp, MaterialTheme.colorScheme.primary, CircleShape)
+                    .pointerInput(connected) {
+                        detectTapGestures(onTap = {
+                            tap { vm.pressKeyStroke(HidKeymapTranslator.Special.ENTER) }
+                        })
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    "OK",
+                    fontWeight = FontWeight.ExtraBold,
+                    color = MaterialTheme.colorScheme.primary,
+                    style = MaterialTheme.typography.titleLarge
+                )
+            }
+        }
+
+        // ---------------- quick controls ----------------
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            RemoteButton("رجوع", Icons.AutoMirrored.Filled.ArrowBack) {
+                tap { vm.pressKeyStroke(HidKeymapTranslator.Special.ESC) }
+            }
+            RemoteButton("الرئيسية", Icons.Default.Home) {
+                tap { vm.pressKeyStroke(HidKeymapTranslator.Special.HOME) }
+            }
+            RemoteButton("القائمة", Icons.Default.Menu) {
+                tap { vm.pressKeyStroke(HidKeymapTranslator.Special.MENU) }
+            }
+        }
+
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            RemoteButton("صوت +", Icons.Default.VolumeUp) {
+                tap { vm.sendConsumerBit(HidDescriptor.Consumer.VOLUME_UP) }
+            }
+            RemoteButton("كتم", Icons.Default.VolumeOff) {
+                tap { vm.sendConsumerBit(HidDescriptor.Consumer.MUTE) }
+            }
+            RemoteButton("صوت −", Icons.Default.VolumeDown) {
+                tap { vm.sendConsumerBit(HidDescriptor.Consumer.VOLUME_DOWN) }
+            }
+        }
+
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            RemoteButton("تشغيل", Icons.Default.PlayArrow) {
+                tap { vm.sendConsumerBit(HidDescriptor.Consumer.PLAY_PAUSE) }
+            }
+            RemoteButton("إيقاف", Icons.Default.Pause) {
+                tap { vm.sendConsumerBit(HidDescriptor.Consumer.STOP) }
+            }
+            RemoteButton("التالي", Icons.Default.SkipNext) {
+                tap { vm.sendConsumerBit(HidDescriptor.Consumer.NEXT_TRACK) }
+            }
+            RemoteButton("السابق", Icons.Default.SkipPrevious) {
+                tap { vm.sendConsumerBit(HidDescriptor.Consumer.PREV_TRACK) }
+            }
+        }
+
+        if (!connected) {
+            Text(
+                "غير متصل — افتح قسم الاتصال أولاً",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.error
+            )
+        }
+    }
+}
+
+@Composable
+private fun DPadButton(
+    icon: ImageVector,
+    contentDescription: String,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = modifier
+            .size(64.dp)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f))
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            icon,
+            contentDescription = contentDescription,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(34.dp)
+        )
+    }
+}
+
+@Composable
+private fun RemoteButton(label: String, icon: ImageVector, onClick: () -> Unit) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .clip(RoundedCornerShape(16.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 10.dp)
+    ) {
+        Icon(
+            icon,
+            contentDescription = label,
+            tint = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.size(24.dp)
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(label, style = MaterialTheme.typography.labelSmall)
+    }
+}

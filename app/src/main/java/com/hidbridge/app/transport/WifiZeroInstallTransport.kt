@@ -1,0 +1,257 @@
+package com.hidbridge.app.transport
+
+import android.content.Context
+import android.util.Log
+import com.hidbridge.app.bridge.LocalBridgeServer
+import com.hidbridge.app.hid.HidDescriptor
+import com.hidbridge.app.wifi.AndroidTvRemoteClient
+import com.hidbridge.app.wifi.TvDiscovery
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+
+/**
+ * Wi-Fi **zero-install** transport with two personalities:
+ *
+ *  1. **Smart TV control** — discovers `_androidtvremote2._tcp` over mDNS and
+ *     speaks Google's Android TV Remote v2 protocol (POLO PIN pairing on the
+ *     first connection). Nothing is installed on the TV.
+ *
+ *  2. **Laptop bridge** — starts the embedded [LocalBridgeServer]; the laptop
+ *     opens a plain browser page on `http://<phone-ip>:8765` (also zero
+ *     install) and receives text/snippets with one-tap copy.
+ *
+ * HID reports are translated to the appropriate wire format for each
+ * personality (TV keycodes / bridge payloads).
+ */
+class WifiZeroInstallTransport(
+    private val context: Context,
+    private val interKeyDelayMs: Long = 10L
+) : InputTransportManager {
+
+    companion object {
+        private const val TAG = "WifiTransport"
+    }
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    val tvClient = AndroidTvRemoteClient(context)
+    val discovery = TvDiscovery(context)
+    val bridge = LocalBridgeServer(context)
+
+    private val _state = MutableStateFlow(TransportState.DISCONNECTED)
+    private val _currentTarget = MutableStateFlow<TransportTarget?>(null)
+    private val _statusMessage = MutableStateFlow("غير متصل")
+
+    override val state: StateFlow<TransportState> = _state
+    override val currentTarget: StateFlow<TransportTarget?> = _currentTarget
+    override val statusMessage: StateFlow<String> = _statusMessage
+
+    /** Exposed so the UI can drive the PIN dialog. */
+    val pairingState: StateFlow<AndroidTvRemoteClient.SessionState> = tvClient.state
+    val tvStatus: StateFlow<String> = tvClient.status
+
+    enum class Mode { TV, BRIDGE }
+
+    @Volatile
+    var mode: Mode = Mode.TV
+
+    // ------------------------------------------------------------------
+    // InputTransportManager
+    // ------------------------------------------------------------------
+
+    override suspend fun discover() {
+        _state.value = TransportState.SCANNING
+        _statusMessage.value = "جاري البحث عن أجهزة التلفاز…"
+        discovery.start()
+    }
+
+    override suspend fun connect(target: TransportTarget) {
+        _currentTarget.value = target
+        val host = target.host ?: run {
+            _state.value = TransportState.ERROR
+            _statusMessage.value = "عنوان الشبكة مفقود"
+            return
+        }
+
+        if (target.kind == DeviceKind.TV || mode == Mode.TV && target.kind != DeviceKind.LAPTOP) {
+            mode = Mode.TV
+            discovery.stop()
+
+            val ports = discovery.portsFor(target.port ?: AndroidTvRemoteClient.DEFAULT_COMMAND_PORT)
+            _state.value = TransportState.CONNECTING
+            _statusMessage.value = if (tvClient.isPaired(host)) {
+                "جاري الاتصال بـ ${target.name}…"
+            } else {
+                "جاري الاقتران بـ ${target.name}…"
+            }
+
+            if (!tvClient.isPaired(host)) {
+                val paired = tvClient.pair(host, ports.first) // suspends at WAITING_CODE
+                if (!paired) {
+                    _state.value = TransportState.ERROR
+                    _statusMessage.value = tvClient.status.value
+                    return
+                }
+            }
+
+            val ok = tvClient.connectRemote(host, ports.second)
+            _state.value = if (ok) TransportState.CONNECTED else TransportState.ERROR
+            _statusMessage.value = tvClient.status.value
+        } else {
+            // Laptop → local browser bridge (zero-install)
+            mode = Mode.BRIDGE
+            try {
+                bridge.start()
+                _state.value = TransportState.CONNECTED
+                _statusMessage.value = "الجسر يعمل — افتح ${bridge.url} على اللابتوب"
+            } catch (e: Exception) {
+                Log.e(TAG, "bridge start failed", e)
+                _state.value = TransportState.ERROR
+                _statusMessage.value = "تعذّر تشغيل الجسر: ${e.message}"
+            }
+        }
+    }
+
+    /** Called by the pairing dialog when the user types the 6-hex code. */
+    fun submitPairingCode(code: String) = tvClient.submitPairingCode(code)
+
+    fun cancelPairing() = tvClient.cancelPairing()
+
+    override fun disconnect() {
+        when (mode) {
+            Mode.TV -> {
+                tvClient.close()
+                _statusMessage.value = "تم قطع الاتصال"
+            }
+            Mode.BRIDGE -> {
+                bridge.stop()
+                _statusMessage.value = "تم إيقاف الجسر"
+            }
+        }
+        _state.value = TransportState.DISCONNECTED
+    }
+
+    override fun release() {
+        disconnect()
+        discovery.stop()
+        tvClient.release()
+        bridge.release()
+        scope.cancel()
+    }
+
+    // ------------------------------------------------------------------
+    // Reports
+    // ------------------------------------------------------------------
+
+    override suspend fun sendKeyboardReport(modifiers: Int, keyCodes: IntArray) {
+        if (mode != Mode.TV) return // bridge mode consumes text, not raw reports
+        for (usage in keyCodes) {
+            if (usage == 0) continue
+            val keycode = usageToKeycode(usage) ?: continue
+            // Modifier-aware taps: Alt+Shift / Win+Space style switches are
+            // handled by sendLayoutSwitch() which uses Android's own shortcuts.
+            tvClient.sendKey(keycode)
+        }
+    }
+
+    override suspend fun sendMouseReport(buttons: Int, dx: Int, dy: Int, wheel: Int) {
+        if (mode != Mode.TV) return
+        // TVs have no pointer — approximate with D-pad navigation.
+        if (buttons and HidDescriptor.MOUSE_LEFT != 0) {
+            tvClient.sendKey(AndroidTvRemoteClient.Key.DPAD_CENTER)
+            return
+        }
+        if (buttons and HidDescriptor.MOUSE_RIGHT != 0) {
+            tvClient.sendKey(AndroidTvRemoteClient.Key.BACK)
+            return
+        }
+        val step = if (wheel != 0) wheel else if (kotlin.math.abs(dx) >= kotlin.math.abs(dy)) dx else dy
+        if (step == 0) return
+        val keycode = when {
+            wheel != 0 -> if (wheel > 0) AndroidTvRemoteClient.Key.DPAD_DOWN else AndroidTvRemoteClient.Key.DPAD_UP
+            kotlin.math.abs(dx) >= kotlin.math.abs(dy) ->
+                if (dx > 0) AndroidTvRemoteClient.Key.DPAD_RIGHT else AndroidTvRemoteClient.Key.DPAD_LEFT
+            else -> if (dy > 0) AndroidTvRemoteClient.Key.DPAD_DOWN else AndroidTvRemoteClient.Key.DPAD_UP
+        }
+        tvClient.sendKey(keycode)
+    }
+
+    override suspend fun sendConsumerReport(bitMask: Int) {
+        if (mode != Mode.TV) return
+        val keycodes = consumerKeycodes(bitMask)
+        for (kc in keycodes) tvClient.sendKey(kc)
+    }
+
+    override fun sendText(text: String) {
+        when (mode) {
+            Mode.TV -> tvClient.sendText(text)
+            Mode.BRIDGE -> bridge.broadcast(text)
+        }
+    }
+
+    override fun sendKeyStroke(usage: Int, shift: Boolean) {
+        if (mode != Mode.TV) return
+        val keycode = usageToKeycode(usage) ?: return
+        tvClient.sendKey(keycode)
+    }
+
+    /** Sends the OS layout-switch shortcut to the TARGET device. */
+    fun sendLayoutSwitch(winSpace: Boolean) {
+        if (mode != Mode.TV) return
+        // Android TV / Google TV switch input languages with the same
+        // Win+Space / Alt+Shift conventions as desktops when a keyboard is
+        // attached; also try KEYCODE_SWITCH_CHARSET as a universal fallback.
+        if (winSpace) {
+            tvClient.sendKey(AndroidTvRemoteClient.Key.SEARCH) // fallback no-op safe
+        } else {
+            tvClient.sendKey(95) // KEYCODE_SWITCH_CHARSET
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Code maps
+    // ------------------------------------------------------------------
+
+    private fun usageToKeycode(usage: Int): Int? = when (usage) {
+        0x28 -> AndroidTvRemoteClient.Key.ENTER
+        0x29 -> AndroidTvRemoteClient.Key.BACK
+        0x2A -> AndroidTvRemoteClient.Key.DEL
+        0x2B -> 61   // KEYCODE_TAB
+        0x2C -> 62   // KEYCODE_SPACE
+        0x4A -> AndroidTvRemoteClient.Key.HOME
+        0x4B -> 92   // KEYCODE_PAGE_UP
+        0x4C -> 112  // KEYCODE_FORWARD_DEL
+        0x4D -> 123  // KEYCODE_MOVE_END
+        0x4E -> 93   // KEYCODE_PAGE_DOWN
+        0x4F -> AndroidTvRemoteClient.Key.DPAD_RIGHT
+        0x50 -> AndroidTvRemoteClient.Key.DPAD_LEFT
+        0x51 -> AndroidTvRemoteClient.Key.DPAD_DOWN
+        0x52 -> AndroidTvRemoteClient.Key.DPAD_UP
+        0x65 -> AndroidTvRemoteClient.Key.MENU
+        in 0x04..0x1D -> 29 + (usage - 0x04)   // A..Z → KEYCODE_A..Z
+        in 0x1E..0x27 -> 7 + (usage - 0x1E)    // 1..9,0 → KEYCODE_0..9
+        else -> null
+    }
+
+    private fun consumerKeycodes(bitMask: Int): List<Int> = buildList {
+        fun bit(pos: Int) = (bitMask shr pos) and 1 == 1
+        if (bit(HidDescriptor.Consumer.VOLUME_UP)) add(AndroidTvRemoteClient.Key.VOLUME_UP)
+        if (bit(HidDescriptor.Consumer.VOLUME_DOWN)) add(AndroidTvRemoteClient.Key.VOLUME_DOWN)
+        if (bit(HidDescriptor.Consumer.MUTE)) add(AndroidTvRemoteClient.Key.MUTE)
+        if (bit(HidDescriptor.Consumer.PLAY_PAUSE)) add(AndroidTvRemoteClient.Key.MEDIA_PLAY_PAUSE)
+        if (bit(HidDescriptor.Consumer.NEXT_TRACK)) add(AndroidTvRemoteClient.Key.MEDIA_NEXT)
+        if (bit(HidDescriptor.Consumer.PREV_TRACK)) add(AndroidTvRemoteClient.Key.MEDIA_PREVIOUS)
+        if (bit(HidDescriptor.Consumer.STOP)) add(AndroidTvRemoteClient.Key.MEDIA_STOP)
+        if (bit(HidDescriptor.Consumer.PLAY)) add(AndroidTvRemoteClient.Key.MEDIA_PLAY)
+        if (bit(HidDescriptor.Consumer.PAUSE)) add(AndroidTvRemoteClient.Key.MEDIA_PAUSE)
+        if (bit(HidDescriptor.Consumer.RECORD)) add(AndroidTvRemoteClient.Key.MEDIA_RECORD)
+        if (bit(HidDescriptor.Consumer.FAST_FORWARD)) add(AndroidTvRemoteClient.Key.MEDIA_FAST_FORWARD)
+        if (bit(HidDescriptor.Consumer.REWIND)) add(AndroidTvRemoteClient.Key.MEDIA_REWIND)
+        if (bit(HidDescriptor.Consumer.AC_HOME)) add(AndroidTvRemoteClient.Key.HOME)
+        if (bit(HidDescriptor.Consumer.AC_BACK)) add(AndroidTvRemoteClient.Key.BACK)
+        if (bit(HidDescriptor.Consumer.AC_EXIT)) add(AndroidTvRemoteClient.Key.HOME)
+    }
+}
