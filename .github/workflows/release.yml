@@ -96,7 +96,15 @@ jobs:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD || 'hidbridge' }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS || 'release' }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD || 'hidbridge' }}
-        run: gradle :app:assembleRelease --no-daemon --stacktrace
+        run: |
+          set -o pipefail
+          STATUS=0
+          gradle :app:assembleRelease --no-daemon --stacktrace 2>&1 | tee gradle-release.log || STATUS=$?
+          if [ "$STATUS" != "0" ]; then
+            grep -E "^e: |error:|What went wrong|Caused by:|FAILURE:|Missing class|Execution failed" gradle-release.log \
+              | head -60 | sed 's/^/::error::/' || echo "::error::Release build failed (see run log)"
+            exit "$STATUS"
+          fi
 
       - name: Collect APK
         run: |
