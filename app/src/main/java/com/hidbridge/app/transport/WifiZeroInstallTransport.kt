@@ -38,6 +38,41 @@ class WifiZeroInstallTransport(
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    // TV-mode pointer: coalesce D-pad taps so gesture floods don't queue up
+    // behind each other (every tap used to be one socket write per move event).
+    private var pendingDpadX = 0
+    private var pendingDpadY = 0
+    private var dpadFlush: kotlinx.coroutines.Job? = null
+
+    fun enqueueDpadMove(dx: Int, dy: Int) {
+        synchronized(this) {
+            pendingDpadX += dx
+            pendingDpadY += dy
+            if (dpadFlush?.isActive == true) return
+            dpadFlush = scope.launch {
+                while (true) {
+                    kotlinx.coroutines.delay(50)
+                    val (x, y) = synchronized(this@WifiZeroInstallTransport) {
+                        val pair = Pair(pendingDpadX, pendingDpadY)
+                        pendingDpadX = 0
+                        pendingDpadY = 0
+                        pair
+                    }
+                    if (x == 0 && y == 0) break
+                    val keycode = when {
+                        kotlin.math.abs(x) >= kotlin.math.abs(y) ->
+                            if (x > 0) AndroidTvRemoteClient.Key.DPAD_RIGHT
+                            else AndroidTvRemoteClient.Key.DPAD_LEFT
+                        else ->
+                            if (y > 0) AndroidTvRemoteClient.Key.DPAD_DOWN
+                            else AndroidTvRemoteClient.Key.DPAD_UP
+                    }
+                    tvClient.sendKey(keycode)
+                }
+            }
+        }
+    }
+
     val tvClient = AndroidTvRemoteClient(context)
     val discovery = TvDiscovery(context)
     val bridge = LocalBridgeServer(context)

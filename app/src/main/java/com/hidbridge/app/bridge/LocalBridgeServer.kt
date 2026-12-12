@@ -60,10 +60,16 @@ class LocalBridgeServer(private val context: Context) {
     private val _clients = MutableStateFlow(0)
     val clients: StateFlow<Int> = _clients
 
-    val url: String get() = "http://${localIpAddress()}:${_port.value}"
+    val url: String get() = "http://${ipCache ?: localIpAddress().also { ipCache = it }}:${_port.value}"
+
+    // Enumerating NetworkInterface on every UI recomposition caused visible
+    // jank — resolve the address once per process (refreshed on start()).
+    @Volatile
+    private var ipCache: String? = null
 
     fun start(port: Int = DEFAULT_PORT) {
         if (engine != null) return
+        ipCache = localIpAddress()
         _port.value = port
         engine = embeddedServer(CIO, port = port, host = "0.0.0.0") {
             install(WebSockets)

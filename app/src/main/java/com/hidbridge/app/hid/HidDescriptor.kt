@@ -29,7 +29,7 @@ object HidDescriptor {
 
     const val KEYBOARD_REPORT_SIZE: Int = 8
     const val MOUSE_REPORT_SIZE: Int = 4
-    const val CONSUMER_REPORT_SIZE: Int = 3
+    const val CONSUMER_REPORT_SIZE: Int = 4
 
     /** Modifier bit masks (byte 0 of the keyboard report). */
     const val MOD_NONE: Int = 0x00
@@ -72,6 +72,13 @@ object HidDescriptor {
         const val CHANNEL_DOWN = 17
         const val BRIGHTNESS_UP = 18
         const val BRIGHTNESS_DOWN = 19
+
+        // Second byte of the mask — the "ordinary remote" keys that the
+        // kernel maps to Linux keycodes and Generic.kl maps to Android.
+        const val POWER = 20
+        const val INFO = 21
+        const val VIDEO_NEXT = 22
+        const val SETTINGS = 23
     }
 
     /**
@@ -153,7 +160,7 @@ object HidDescriptor {
         0x15, 0x00,                    //   Logical Minimum (0)
         0x25, 0x01,                    //   Logical Maximum (1)
         0x75, 0x01,                    //   Report Size (1)
-        (0x95).toByte(), 0x14,                    //   Report Count (20)
+        (0x95).toByte(), 0x18,                    //   Report Count (24)
         0x0A, 0xE9.toByte(), 0x00,     //   Usage (Volume Increment)
         0x0A, 0xEA.toByte(), 0x00,     //   Usage (Volume Decrement)
         0x0A, 0xE2.toByte(), 0x00,     //   Usage (Mute)
@@ -174,9 +181,13 @@ object HidDescriptor {
         0x0A, 0x9D.toByte(), 0x00,     //   Usage (Channel Decrement)
         0x0A, 0x6F.toByte(), 0x00,     //   Usage (Brightness Increment)
         0x0A, 0x70.toByte(), 0x00,     //   Usage (Brightness Decrement)
-        (0x81).toByte(), 0x02,         //   Input (Data, Variable, Absolute) —20-bit mask
-        (0x95).toByte(), 0x04,                    //   Report Count (4)
-        (0x81).toByte(), 0x03,         //   Input (Constant) — pad to24 bits (3 bytes)
+        0x0A, 0x30.toByte(), 0x00,     //   Usage (Power) — kernel → KEY_POWER
+        0x0A, 0x60.toByte(), 0x00,     //   Usage (Data On Screen → info banner)
+        0x0A, 0x82.toByte(), 0x00,     //   Usage (Video Next → source cycle)
+        0x0A, 0x9F.toByte(), 0x01,     //   Usage (Control Panel → settings)
+        (0x81).toByte(), 0x02,         //   Input (Data, Variable, Absolute) —24-bit mask
+        (0x95).toByte(), 0x08,                    //   Report Count (8)
+        (0x81).toByte(), 0x03,         //   Input (Constant) — pad to32 bits (4 bytes)
         (0xC0).toByte()                // End Collection
     )
 
@@ -199,11 +210,12 @@ object HidDescriptor {
         wheel.coerceIn(-127, 127).toByte()
     )
 
-    /** Builds a 3-byte little-endian consumer-control report from a bit mask. */
+    /** Builds a 4-byte little-endian consumer-control report from a bit mask. */
     fun consumerReport(bitMask: Int): ByteArray = byteArrayOf(
         (bitMask and 0xFF).toByte(),
         ((bitMask shr 8) and 0xFF).toByte(),
-        ((bitMask shr 16) and 0xFF).toByte()
+        ((bitMask shr 16) and 0xFF).toByte(),
+        ((bitMask shr 24) and 0xFF).toByte()
     )
 
     /** Single consumer bit (e.g. [Consumer.VOLUME_UP]) → ready-to-send report. */

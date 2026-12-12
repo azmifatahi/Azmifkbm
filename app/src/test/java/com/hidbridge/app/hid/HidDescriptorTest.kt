@@ -45,23 +45,40 @@ class HidDescriptorTest {
     }
 
     @Test
-    fun consumerReportIsLittleEndianThreeBytes() {
+    fun consumerReportIsLittleEndianFourBytes() {
         assertArrayEquals(
-            byteArrayOf(0x05, 0x01, 0x00),
+            byteArrayOf(0x05, 0x01, 0x00, 0x00),
             HidDescriptor.consumerReport(0x0105)
         )
         assertArrayEquals(
-            byteArrayOf(0x01, 0x00, 0x00),
+            byteArrayOf(0x01, 0x00, 0x00, 0x00),
             HidDescriptor.consumerBit(HidDescriptor.Consumer.VOLUME_UP)
         )
         assertArrayEquals(
-            byteArrayOf(0x00, 0x01, 0x00),
+            byteArrayOf(0x00, 0x01, 0x00, 0x00),
             HidDescriptor.consumerBit(8)
         )
-        // Third byte carries the new TV bits (channel / brightness ≥16).
+        // Third byte carries the TV bits (channel / brightness ≥16 … power/info).
         assertArrayEquals(
-            byteArrayOf(0x00, 0x00, 0x01),
+            byteArrayOf(0x00, 0x00, 0x01, 0x00),
             HidDescriptor.consumerBit(HidDescriptor.Consumer.CHANNEL_UP)
+        )
+        assertArrayEquals(
+            byteArrayOf(0x00, 0x00, 0x10, 0x00),   // bit20
+            HidDescriptor.consumerBit(HidDescriptor.Consumer.POWER)
+        )
+        assertArrayEquals(
+            byteArrayOf(0x00, 0x00, 0x40, 0x00),   // bit22
+            HidDescriptor.consumerBit(HidDescriptor.Consumer.VIDEO_NEXT)
+        )
+        // Settings (bit23) sits at the top of the third byte.
+        assertArrayEquals(
+            byteArrayOf(0x00, 0x00, (0x80).toByte(), 0x00),
+            HidDescriptor.consumerBit(HidDescriptor.Consumer.SETTINGS)
+        )
+        assertArrayEquals(
+            byteArrayOf(0x00, 0x00, 0x20, 0x00),   // bit21 info
+            HidDescriptor.consumerBit(HidDescriptor.Consumer.INFO)
         )
     }
 
@@ -81,9 +98,9 @@ class HidDescriptorTest {
     fun reportSizesMatchDescriptor() {
         assertEquals(8, HidDescriptor.KEYBOARD_REPORT_SIZE)
         assertEquals(4, HidDescriptor.MOUSE_REPORT_SIZE)
-        assertEquals(3, HidDescriptor.CONSUMER_REPORT_SIZE)
+        assertEquals(4, HidDescriptor.CONSUMER_REPORT_SIZE)
         assertEquals(8, HidDescriptor.keyboardReport(0, intArrayOf()).size)
         assertEquals(4, HidDescriptor.mouseReport(0, 1, 1, 1).size)
-        assertEquals(3, HidDescriptor.consumerReport(0).size)
+        assertEquals(4, HidDescriptor.consumerReport(0).size)
     }
 }

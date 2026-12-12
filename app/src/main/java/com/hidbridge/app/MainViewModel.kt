@@ -6,6 +6,8 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.hidbridge.app.data.SnippetEntity
 import com.hidbridge.app.data.SnippetsRepository
+import android.content.Context
+import com.hidbridge.app.hid.HidDescriptor
 import com.hidbridge.app.hid.HidKeymapTranslator
 import com.hidbridge.app.transport.BluetoothHidTransport
 import com.hidbridge.app.transport.DeviceKind
@@ -76,6 +78,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setMode(mode: Mode) {
         if (_mode.value == mode) return
+        // Leaving a mode is a user decision — never auto-reconnect the pipe
+        // we are about to tear down.
+        userStopped = true
+        desiredTarget = null
         // Only disconnect the pipe we are leaving — full teardown (profile
         // proxies, sockets, NSD, bridge) happens in onCleared(). This keeps
         // switching between modes instant and safe.
@@ -87,6 +93,100 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         _mode.value = mode
+    }
+
+    // ------------------------------------------------------------------
+    // Session restore + automatic reconnect
+    //
+    // Leaving the app used to drop the link with nothing to bring it back.
+    // The last connected target is persisted the moment we reach CONNECTED,
+    // restored on the next launch, and re-tried with backoff after any
+    // unexpected drop (user-initiated disconnects stay silent).
+    // ------------------------------------------------------------------
+    private val sessionPrefs = app.getSharedPreferences("hidbridge_session", Context.MODE_PRIVATE)
+    private var desiredTarget: TransportTarget? = null
+    private var reconnectAttempts = 0
+    private var userStopped = false
+
+    init {
+        // Persist the last working session.
+        viewModelScope.launch {
+            combine(_mode, currentTarget, connectionState) { m, t, s -> Triple(m, t, s) }
+                .collect { (mode, target, state) ->
+                    if (state == TransportState.CONNECTED && target != null) {
+                        reconnectAttempts = 0
+                        sessionPrefs.edit()
+                            .putString("mode", mode.name)
+                            .putString("target", encodeTarget(target))
+                            .apply()
+                    }
+                }
+        }
+
+        // Reconnect automatically after an unexpected drop.
+        viewModelScope.launch {
+            connectionState.collect { state ->
+                if (state != TransportState.DISCONNECTED ||
+                    userStopped || desiredTarget == null
+                ) return@collect
+                if (++reconnectAttempts > 6) return@collect
+                kotlinx.coroutines.delay(1_500L * reconnectAttempts)
+                val target = desiredTarget ?: return@collect
+                if (!userStopped && connectionState.value == TransportState.DISCONNECTED) {
+                    currentTransport().connect(target)
+                }
+            }
+        }
+
+        restoreLastSession()
+    }
+
+    /** Re-establishes the previous session after a process death. */
+    private fun restoreLastSession() {
+        val savedMode = sessionPrefs.getString("mode", null) ?: return
+        val savedTarget = decodeTarget(sessionPrefs.getString("target", null)) ?: return
+        val mode = when (savedMode) {
+            Mode.BLUETOOTH.name -> Mode.BLUETOOTH
+            Mode.WIFI.name -> Mode.WIFI
+            else -> return
+        }
+        if (mode == Mode.BLUETOOTH && savedTarget.kind != DeviceKind.BLUETOOTH) return
+        if (mode == Mode.WIFI && savedTarget.kind == DeviceKind.BLUETOOTH) return
+        _mode.value = mode
+        desiredTarget = savedTarget
+        userStopped = false
+        viewModelScope.launch {
+            kotlinx.coroutines.delay(700)
+            if (connectionState.value == TransportState.DISCONNECTED) connect(savedTarget)
+        }
+    }
+
+    private fun encodeTarget(target: TransportTarget): String = try {
+        org.json.JSONObject().apply {
+            put("id", target.id)
+            put("name", target.name)
+            put("kind", target.kind.name)
+            target.address?.let { put("address", it) }
+            target.host?.let { put("host", it) }
+            target.port?.let { put("port", it) }
+        }.toString()
+    } catch (e: Exception) {
+        ""
+    }
+
+    private fun decodeTarget(raw: String?): TransportTarget? = try {
+        if (raw.isNullOrEmpty()) return null
+        val json = org.json.JSONObject(raw)
+        TransportTarget(
+            id = json.getString("id"),
+            name = json.getString("name"),
+            kind = DeviceKind.valueOf(json.getString("kind")),
+            address = if (json.has("address")) json.getString("address") else null,
+            host = if (json.has("host")) json.getString("host") else null,
+            port = if (json.has("port")) json.getInt("port") else null,
+        )
+    } catch (e: Exception) {
+        null
     }
 
     fun discover() {
@@ -107,12 +207,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun connect(target: TransportTarget) {
         val transport = currentTransport()
+        desiredTarget = target
+        userStopped = false
+        reconnectAttempts = 0
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             transport.connect(target)
         }
     }
 
-    fun disconnect() = currentTransport().disconnect()
+    fun disconnect() {
+        userStopped = true
+        desiredTarget = null
+        currentTransport().disconnect()
+    }
 
     /** Convenience targets used by the Connection Hub quick actions. */
     fun connectLaptopWithoutBluetooth() {
@@ -323,16 +430,23 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _mouseSensitivity.value = value.coerceIn(0.2f, 3.0f)
     }
 
+    private var mouseRemainderX = 0f
+    private var mouseRemainderY = 0f
+
     /** Relative pointer motion from the touchpad (sensitivity already applied). */
     fun moveMouse(dx: Float, dy: Float) {
-        val ix = dx.toInt().coerceIn(-127, 127)
-        val iy = dy.toInt().coerceIn(-127, 127)
+        // Keep the sub-pixel remainder: without it a slow drag at low
+        // sensitivity only produced a whole event every few frames (stutter).
+        mouseRemainderX = (mouseRemainderX + dx).coerceIn(-40f, 40f)
+        mouseRemainderY = (mouseRemainderY + dy).coerceIn(-40f, 40f)
+        val ix = mouseRemainderX.toInt()
+        val iy = mouseRemainderY.toInt()
+        mouseRemainderX -= ix
+        mouseRemainderY -= iy
         if (ix == 0 && iy == 0) return
         when (_mode.value) {
             Mode.BLUETOOTH -> bluetooth.enqueueMouseMove(ix, iy)
-            Mode.WIFI -> viewModelScope.launch {
-                wifi.sendMouseReport(0, ix, iy, 0)
-            }
+            Mode.WIFI -> wifi.enqueueDpadMove(ix, iy)
         }
     }
 
@@ -387,11 +501,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         when (_mode.value) {
             Mode.WIFI -> viewModelScope.launch { wifi.sendKeyCode(keyCode) }
             Mode.BLUETOOTH -> {
-                val stroke = when (keyCode) {
-                    AndroidTvRemoteClient.Key.SETTINGS -> HidKeymapTranslator.Special.MENU
-                    else -> null
+                // The ordinary-remote keys ride the consumer report: the
+                // kernel maps them to KEY_POWER / KEY_INFO / KEY_VIDEO_NEXT /
+                // KEY_CONTROLPANEL, and Generic.kl maps those onto Android.
+                val bit = when (keyCode) {
+                    AndroidTvRemoteClient.Key.POWER -> HidDescriptor.Consumer.POWER
+                    AndroidTvRemoteClient.Key.INFO -> HidDescriptor.Consumer.INFO
+                    AndroidTvRemoteClient.Key.TV_INPUT -> HidDescriptor.Consumer.VIDEO_NEXT
+                    AndroidTvRemoteClient.Key.SETTINGS -> HidDescriptor.Consumer.SETTINGS
+                    else -> -1
                 }
-                if (stroke != null) bluetooth.sendKeyStroke(stroke.usage, stroke.shift)
+                if (bit >= 0) {
+                    bluetooth.sendConsumerTap(bit)
+                }
             }
         }
     }

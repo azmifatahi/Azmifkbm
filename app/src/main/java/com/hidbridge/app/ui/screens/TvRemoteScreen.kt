@@ -236,7 +236,7 @@ fun TvRemoteScreen(vm: MainViewModel) {
             }
             RemoteButton(
                 "مصدر", Icons.Default.Input,
-                enabled = connected && wifiMode
+                enabled = connected
             ) { tap { vm.pressTvKey(AndroidTvRemoteClient.Key.TV_INPUT) } }
             RemoteButton(
                 "دليل", Icons.Default.List,
@@ -244,7 +244,7 @@ fun TvRemoteScreen(vm: MainViewModel) {
             ) { tap { vm.pressTvKey(AndroidTvRemoteClient.Key.GUIDE) } }
             RemoteButton(
                 "معلومات", Icons.Default.Info,
-                enabled = connected && wifiMode
+                enabled = connected
             ) { tap { vm.pressTvKey(AndroidTvRemoteClient.Key.INFO) } }
         }
 
@@ -252,7 +252,7 @@ fun TvRemoteScreen(vm: MainViewModel) {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             RemoteButton(
                 "طاقة", Icons.Default.PowerSettingsNew,
-                enabled = connected && wifiMode
+                enabled = connected
             ) { tap { vm.pressTvKey(AndroidTvRemoteClient.Key.POWER) } }
             RemoteButton(
                 "إعدادات", Icons.Default.Settings,
@@ -262,7 +262,7 @@ fun TvRemoteScreen(vm: MainViewModel) {
 
         if (connected && !wifiMode) {
             Text(
-                "المصدر والطاقة والدليل في وضع الواي فاي — والقناة والصوت والوسائط تعمل في الوضعين",
+                "الدليل يعمل في وضع الواي فاي — والمصدر والطاقة والمعلومات والإعدادات تعمل في الوضعين",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

@@ -97,27 +97,36 @@ class BluetoothHidTransport(
         }
         if (hidDevice != null) return true
 
-        return suspendCancellableCoroutine { cont ->
-            val listener = object : BluetoothProfile.ServiceListener {
-                override fun onServiceConnected(profile: Int, proxy: BluetoothProfile?) {
-                    if (profile == BluetoothProfile.HID_DEVICE && proxy is BluetoothHidDevice) {
-                        hidDevice = proxy
-                        if (cont.isActive) cont.resume(true)
-                    } else if (cont.isActive) {
-                        cont.resume(false)
+        // getProfileProxy can silently hang on some ROMs (this used to freeze
+        // discovery behind an unbounded suspend). Give it8 seconds, then fail.
+        val bound = withTimeoutOrNull(8_000) {
+            suspendCancellableCoroutine { cont ->
+                val listener = object : BluetoothProfile.ServiceListener {
+                    override fun onServiceConnected(profile: Int, proxy: BluetoothProfile?) {
+                        if (profile == BluetoothProfile.HID_DEVICE && proxy is BluetoothHidDevice) {
+                            hidDevice = proxy
+                            if (cont.isActive) cont.resume(true)
+                        } else if (cont.isActive) {
+                            cont.resume(false)
+                        }
                     }
-                }
 
-                override fun onServiceDisconnected(profile: Int) {
-                    if (profile == BluetoothProfile.HID_DEVICE) {
-                        hidDevice = null
-                        _isRegistered.value = false
+                    override fun onServiceDisconnected(profile: Int) {
+                        if (profile == BluetoothProfile.HID_DEVICE) {
+                            hidDevice = null
+                            _isRegistered.value = false
+                        }
                     }
                 }
+                val ok = ad.getProfileProxy(context, listener, BluetoothProfile.HID_DEVICE)
+                if (!ok && cont.isActive) cont.resume(false)
             }
-            val ok = ad.getProfileProxy(context, listener, BluetoothProfile.HID_DEVICE)
-            if (!ok && cont.isActive) cont.resume(false)
         }
+        if (bound == null) {
+            _statusMessage.value = "خدمة البلوتوث تستجيب ببطء — أعد المحاولة"
+            return false
+        }
+        return bound
     }
 
     /**
@@ -516,9 +525,44 @@ class BluetoothHidTransport(
         )
     }
 
-    /** Queued relative mouse move (called from the touchpad gestures). */
+    // ------------------------------------------------------------------
+    // Mouse fast path
+    //
+    // Pointer moves must never queue behind keystrokes: the queue spaces
+    // every packet by10 ms and grows without bound while typing, which made
+    // the cursor feel heavy. Moves are instead accumulated and flushed
+    // together at ~120 Hz — one HID packet carries up to8 ms of motion and
+    // nothing is lost between flushes.
+    // ------------------------------------------------------------------
+    private var pendingDx = 0
+    private var pendingDy = 0
+    private var pendingWheel = 0
+    private var flushScheduled = false
+
     fun enqueueMouseMove(dx: Int, dy: Int, wheel: Int = 0) {
-        queue.enqueue { sendMouseReport(0, dx, dy, wheel) }
+        synchronized(this) {
+            pendingDx += dx
+            pendingDy += dy
+            pendingWheel += wheel
+            if (flushScheduled) return
+            flushScheduled = true
+        }
+        scope.launch {
+            kotlinx.coroutines.delay(8)
+            val (mx, my, mw) = synchronized(this@BluetoothHidTransport) {
+                flushScheduled = false
+                val triple = Triple(pendingDx, pendingDy, pendingWheel)
+                pendingDx = 0
+                pendingDy = 0
+                pendingWheel = 0
+                triple
+            }
+            if (mx == 0 && my == 0 && mw == 0) return@launch
+            sendRaw(
+                HidDescriptor.REPORT_ID_MOUSE,
+                HidDescriptor.mouseReport(0, mx, my, mw)
+            )
+        }
     }
 
     @Volatile
