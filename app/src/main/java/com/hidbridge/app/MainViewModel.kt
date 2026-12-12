@@ -174,19 +174,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         ""
     }
 
-    private fun decodeTarget(raw: String?): TransportTarget? = try {
+    private fun decodeTarget(raw: String?): TransportTarget? {
         if (raw.isNullOrEmpty()) return null
-        val json = org.json.JSONObject(raw)
-        TransportTarget(
-            id = json.getString("id"),
-            name = json.getString("name"),
-            kind = DeviceKind.valueOf(json.getString("kind")),
-            address = if (json.has("address")) json.getString("address") else null,
-            host = if (json.has("host")) json.getString("host") else null,
-            port = if (json.has("port")) json.getInt("port") else null,
-        )
-    } catch (e: Exception) {
-        null
+        return try {
+            val json = org.json.JSONObject(raw)
+            TransportTarget(
+                id = json.getString("id"),
+                name = json.getString("name"),
+                kind = DeviceKind.valueOf(json.getString("kind")),
+                address = if (json.has("address")) json.getString("address") else null,
+                host = if (json.has("host")) json.getString("host") else null,
+                port = if (json.has("port")) json.getInt("port") else null,
+            )
+        } catch (e: Exception) {
+            null
+        }
     }
 
     fun discover() {

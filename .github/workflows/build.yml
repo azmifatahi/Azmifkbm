@@ -48,7 +48,10 @@ jobs:
             BLOCK=$(grep -E -A14 "What went wrong" gradle-build.log | head -22)
             if [ -z "$BLOCK" ]; then BLOCK=$(tail -22 gradle-build.log); fi
             printf '%s\n' "$BLOCK" | sed 's/^/::error::/'
-            grep -E "^e: |FAILED|Unresolved|Caused by:" gradle-build.log | head -10 | sed 's/^/::error::/' || true
+            grep -E "^e: |error: |FAILED|Unresolved|Caused by:" gradle-build.log | head -10 | sed 's/^/::error::/' || true
+            # Compiler diagnostics sometimes never match the greps above —
+            # always surface the log tail so the real error is API-readable.
+            tail -n 15 gradle-build.log | sed 's/^/::error::tail: /'
             exit "$STATUS"
           fi
 
