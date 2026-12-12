@@ -150,8 +150,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             Mode.WIFI.name -> Mode.WIFI
             else -> return
         }
-        if (mode == Mode.BLUETOOTH && savedTarget.kind != DeviceKind.BLUETOOTH) return
-        if (mode == Mode.WIFI && savedTarget.kind == DeviceKind.BLUETOOTH) return
+        // Bluetooth targets carry a MAC in `address`; Wi-Fi targets carry a
+        // host (TV IP or "local" for the bridge) — kind is not the discriminator.
+        if (mode == Mode.BLUETOOTH && savedTarget.address == null) return
+        if (mode == Mode.WIFI && savedTarget.address != null) return
         _mode.value = mode
         desiredTarget = savedTarget
         userStopped = false
