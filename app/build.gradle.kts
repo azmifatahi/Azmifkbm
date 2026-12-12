@@ -50,15 +50,8 @@ fun ensureJksKeystore(): File {
             val key = src.getKey(alias, signingStorePassword.toCharArray()) as? PrivateKey
             val chain = src.getCertificateChain(alias)
             if (key != null && chain != null) {
-                dst.setEntry(
-                    alias,
-                    KeyStore.PrivateKeyEntry(
-                        key,
-                        chain,
-                        KeyStore.PasswordProtection(signingKeyPassword.toCharArray())
-                    ),
-                    KeyStore.PasswordProtection(signingStorePassword.toCharArray())
-                )
+                // Classic JKS API — avoids PrivateKeyEntry overload headaches.
+                dst.setKeyEntry(alias, key, signingKeyPassword.toCharArray(), chain)
                 jks.parentFile?.mkdirs()
                 jks.outputStream().use { dst.store(it, signingStorePassword.toCharArray()) }
                 println("Signing: converted keystore/release.p12 -> release.jks")
