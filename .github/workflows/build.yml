@@ -51,7 +51,32 @@ jobs:
           fi
 
       - name: Unit tests
-        run: gradle :app:testDebugUnitTest --no-daemon || true
+        run: |
+          set -o pipefail
+          STATUS=0
+          gradle :app:testDebugUnitTest --no-daemon 2>&1 | tee gradle-test.log || STATUS=$?
+          if [ "$STATUS" != "0" ]; then
+            grep -E "FAILED|failed|AssertionError|expected:|What went wrong" gradle-test.log \
+              | head -60 | sed 's/^/::error::/' || echo "::error::Unit tests failed"
+            exit "$STATUS"
+          fi
+          # Surface the test count so the run is auditable from the API.
+          find app/build/test-results -name "*.xml" -exec grep -h "<testsuite" {} \; 2>/dev/null \
+            | sed -E 's/.*tests="([0-9]+)".*failures="([0-9]+)".*/::notice::tests=\1 failures=\2/' || true
+
+      - name: Verify debug APK
+        run: |
+          AAPT2="$ANDROID_HOME/build-tools/34.0.0/aapt2"
+          APK=$(ls app/build/outputs/apk/debug/*.apk | head -n1)
+          BADGING=$("$AAPT2" dump badging "$APK")
+          echo "$BADGING" | grep -E "^(package|launchable-activity):" | sed 's/^/::notice::/'
+          echo "$BADGING" | grep -q "name='com.hidbridge.app" \
+            || { echo "::error::unexpected package name in APK"; exit 1; }
+          echo "$BADGING" | grep -q "launchable-activity:" \
+            || { echo "::error::APK has no launcher activity"; exit 1; }
+          echo "$BADGING" | grep -q "sdkVersion:'29'" \
+            || { echo "::error::minSdk is not 29"; exit 1; }
+          ls -lh "$APK" | sed 's/^/::notice::APK /'
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v4

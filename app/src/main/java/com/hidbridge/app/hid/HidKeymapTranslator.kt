@@ -94,12 +94,15 @@ object HidKeymapTranslator {
         put('W', KeyStroke(0x1A, true)); put('X', KeyStroke(0x1B, true))
         put('Y', KeyStroke(0x1C, true)); put('Z', KeyStroke(0x1D, true))
 
-        for (d in '0'..'9') put(d, KeyStroke(USAGE_1 + (d - '0'), false))
-        put('!', KeyStroke(USAGE_1 + 1, true)); put('@', KeyStroke(USAGE_1 + 2, true))
-        put('#', KeyStroke(USAGE_1 + 3, true)); put('$', KeyStroke(USAGE_1 + 4, true))
-        put('%', KeyStroke(USAGE_1 + 5, true)); put('^', KeyStroke(USAGE_1 + 6, true))
-        put('&', KeyStroke(USAGE_1 + 7, true)); put('*', KeyStroke(USAGE_1 + 8, true))
-        put('(', KeyStroke(USAGE_1 + 9, true)); put(')', KeyStroke(USAGE_1 + 0, true))
+        // US digit row: '1'..'9' → usages 0x1E..0x26, '0' → 0x27.
+        // (USAGE_1 is the '1' key — index0 of the row, not the '0' key.)
+        for (d in '1'..'9') put(d, KeyStroke(USAGE_1 + (d - '1'), false))
+        put('0', KeyStroke(USAGE_1 + 9, false))
+        put('!', KeyStroke(USAGE_1 + 0, true)); put('@', KeyStroke(USAGE_1 + 1, true))
+        put('#', KeyStroke(USAGE_1 + 2, true)); put('$', KeyStroke(USAGE_1 + 3, true))
+        put('%', KeyStroke(USAGE_1 + 4, true)); put('^', KeyStroke(USAGE_1 + 5, true))
+        put('&', KeyStroke(USAGE_1 + 6, true)); put('*', KeyStroke(USAGE_1 + 7, true))
+        put('(', KeyStroke(USAGE_1 + 8, true)); put(')', KeyStroke(USAGE_1 + 9, true))
 
         put('\n', KeyStroke(USAGE_ENTER, false))
         put('\r', KeyStroke(USAGE_ENTER, false))
@@ -185,12 +188,13 @@ object HidKeymapTranslator {
         put('ْ', KeyStroke(0x1B, true)) // X + Shift (sukun)
         put('ّ', KeyStroke(USAGE_GRAVE, true)) // ` + Shift (shadda)
 
-        // Arabic-Indic digits (position of the Western digit keys)
-        put('٠', KeyStroke(USAGE_1 + 0, false)); put('١', KeyStroke(USAGE_1 + 1, false))
-        put('٢', KeyStroke(USAGE_1 + 2, false)); put('٣', KeyStroke(USAGE_1 + 3, false))
-        put('٤', KeyStroke(USAGE_1 + 4, false)); put('٥', KeyStroke(USAGE_1 + 5, false))
-        put('٦', KeyStroke(USAGE_1 + 6, false)); put('٧', KeyStroke(USAGE_1 + 7, false))
-        put('٨', KeyStroke(USAGE_1 + 8, false)); put('٩', KeyStroke(USAGE_1 + 9, false))
+        // Arabic-Indic digits on the Western digit keys
+        // ('١' is the '1' key = USAGE_1+0 … '٠' is the '0' key = USAGE_1+9)
+        put('٠', KeyStroke(USAGE_1 + 9, false)); put('١', KeyStroke(USAGE_1 + 0, false))
+        put('٢', KeyStroke(USAGE_1 + 1, false)); put('٣', KeyStroke(USAGE_1 + 2, false))
+        put('٤', KeyStroke(USAGE_1 + 3, false)); put('٥', KeyStroke(USAGE_1 + 4, false))
+        put('٦', KeyStroke(USAGE_1 + 5, false)); put('٧', KeyStroke(USAGE_1 + 6, false))
+        put('٨', KeyStroke(USAGE_1 + 7, false)); put('٩', KeyStroke(USAGE_1 + 8, false))
 
         // Arabic text still needs ASCII punctuation — share the US layer
         englishMap.forEach { (ch, stroke) ->
@@ -218,12 +222,13 @@ object HidKeymapTranslator {
         put(',', KeyStroke(USAGE_COMMA, false)); put('<', KeyStroke(USAGE_COMMA, true))
         put('.', KeyStroke(USAGE_PERIOD, false)); put('>', KeyStroke(USAGE_PERIOD, true))
         put('/', KeyStroke(USAGE_SLASH, false)); put('?', KeyStroke(USAGE_SLASH, true))
-        for (d in '0'..'9') put(d, KeyStroke(USAGE_1 + (d - '0'), false))
-        put('!', KeyStroke(USAGE_1 + 1, true)); put('@', KeyStroke(USAGE_1 + 2, true))
-        put('#', KeyStroke(USAGE_1 + 3, true)); put('$', KeyStroke(USAGE_1 + 4, true))
-        put('%', KeyStroke(USAGE_1 + 5, true)); put('^', KeyStroke(USAGE_1 + 6, true))
-        put('&', KeyStroke(USAGE_1 + 7, true)); put('*', KeyStroke(USAGE_1 + 8, true))
-        put('(', KeyStroke(USAGE_1 + 9, true)); put(')', KeyStroke(USAGE_1 + 0, true))
+        for (d in '1'..'9') put(d, KeyStroke(USAGE_1 + (d - '1'), false))
+        put('0', KeyStroke(USAGE_1 + 9, false))
+        put('!', KeyStroke(USAGE_1 + 0, true)); put('@', KeyStroke(USAGE_1 + 1, true))
+        put('#', KeyStroke(USAGE_1 + 2, true)); put('$', KeyStroke(USAGE_1 + 3, true))
+        put('%', KeyStroke(USAGE_1 + 4, true)); put('^', KeyStroke(USAGE_1 + 5, true))
+        put('&', KeyStroke(USAGE_1 + 6, true)); put('*', KeyStroke(USAGE_1 + 7, true))
+        put('(', KeyStroke(USAGE_1 + 8, true)); put(')', KeyStroke(USAGE_1 + 9, true))
     }
 
     /** Which keyboard layout the TARGET device currently has active. */

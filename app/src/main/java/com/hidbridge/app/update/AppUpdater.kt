@@ -36,6 +36,20 @@ class AppUpdater(private val context: Context) {
         private const val API =
             "https://api.github.com/repos/%s/releases/latest"
         const val APK_NAME = "app-release.apk"
+
+        /** Compares dotted versions ignoring a leading `v` (v1.2.0 > 1.9.9). */
+        fun isNewer(candidate: String, current: String): Boolean {
+            val a = candidate.trim().removePrefix("v").removePrefix("V")
+                .split('.', '-').map { it.toIntOrNull() ?: 0 }
+            val b = current.trim().removePrefix("v").removePrefix("V")
+                .split('.', '-').map { it.toIntOrNull() ?: 0 }
+            for (i in 0 until maxOf(a.size, b.size)) {
+                val x = a.getOrElse(i) { 0 }
+                val y = b.getOrElse(i) { 0 }
+                if (x != y) return x > y
+            }
+            return false
+        }
     }
 
     @Serializable
@@ -58,19 +72,9 @@ class AppUpdater(private val context: Context) {
 
     private val json = Json { ignoreUnknownKeys = true }
 
-    /** Compares dotted versions ignoring a leading `v` (v1.2.0 > 1.9.9). */
-    fun isNewer(candidate: String, current: String = BuildConfig.VERSION_NAME): Boolean {
-        val a = candidate.trim().removePrefix("v").removePrefix("V")
-            .split('.', '-').map { it.toIntOrNull() ?: 0 }
-        val b = current.trim().removePrefix("v").removePrefix("V")
-            .split('.', '-').map { it.toIntOrNull() ?: 0 }
-        for (i in 0 until maxOf(a.size, b.size)) {
-            val x = a.getOrElse(i) { 0 }
-            val y = b.getOrElse(i) { 0 }
-            if (x != y) return x > y
-        }
-        return false
-    }
+    /** Compares against the running version (see companion for the logic). */
+    fun isNewer(candidate: String, current: String = BuildConfig.VERSION_NAME): Boolean =
+        Companion.isNewer(candidate, current)
 
     /** Queries GitHub for the latest release; null when up-to-date/offline. */
     suspend fun checkForUpdate(): UpdateInfo? = withContext(Dispatchers.IO) {

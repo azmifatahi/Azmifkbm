@@ -113,6 +113,24 @@ jobs:
           cp "$APK" "dist/HidBridge-${{ steps.ver.outputs.tag }}.apk"
           ls -lh dist/
 
+      - name: Verify signed APK
+        run: |
+          AAPT2="$ANDROID_HOME/build-tools/34.0.0/aapt2"
+          APKSIGNER="$ANDROID_HOME/build-tools/34.0.0/apksigner"
+          APK=$(ls dist/*.apk | head -n1)
+          BADGING=$("$AAPT2" dump badging "$APK")
+          echo "$BADGING" | grep -E "^(package|launchable-activity):" | sed 's/^/::notice::/'
+          echo "$BADGING" | grep -q "name='com.hidbridge.app'" \
+            || { echo "::error::release package must be exactly com.hidbridge.app"; exit 1; }
+          echo "$BADGING" | grep -q "sdkVersion:'29'" \
+            || { echo "::error::minSdk is not 29"; exit 1; }
+          # Signature must verify — the in-app updater requires a stable
+          # signature across releases to upgrade in place.
+          "$APKSIGNER" verify "$APK" || { echo "::error::apksigner verify failed"; exit 1; }
+          "$APKSIGNER" verify --print-certs "$APK" \
+            | grep -E "Signer #1 certificate SHA-256|DN:" \
+            | sed 's/^/::notice::cert /'
+
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
