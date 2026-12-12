@@ -17,7 +17,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.Mouse
-import androidx.compose.material.icons.filled.RemoteTv
+import androidx.compose.material.icons.filled.SettingsRemote
 import androidx.compose.material.icons.filled.TextSnippet
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
@@ -88,7 +88,7 @@ private val destinations = listOf(
     Destination("الاتصال", Icons.Default.Bluetooth) { vm -> ConnectionHubScreen(vm) },
     Destination("الكيبورد", Icons.Default.Keyboard) { vm -> KeyboardScreen(vm) },
     Destination("اللمس", Icons.Default.Mouse) { vm -> TouchpadScreen(vm) },
-    Destination("الريموت", Icons.Default.RemoteTv) { vm -> TvRemoteScreen(vm) },
+    Destination("الريموت", Icons.Default.SettingsRemote) { vm -> TvRemoteScreen(vm) },
     Destination("الاختصارات", Icons.Default.TextSnippet) { vm -> SnippetsScreen(vm) }
 )
 
@@ -122,8 +122,8 @@ private fun AppRoot(vm: MainViewModel) {
                 NavigationBar {
                     destinations.forEachIndexed { index, dest ->
                         NavigationBarItem(
-                            selected = selected.value == index,
-                            onClick = { selected.value = index },
+                            selected = selected == index,
+                            onClick = { selected = index },
                             icon = {
                                 Icon(dest.icon, contentDescription = dest.label, modifier = Modifier.size(22.dp))
                             },
@@ -136,7 +136,7 @@ private fun AppRoot(vm: MainViewModel) {
             Box(modifier = Modifier.padding(padding)) {
                 // Keep the Connection Hub alive while other tabs are shown so
                 // discovery results and the bridge keep running.
-                val current = destinations[selected.value]
+                val current = destinations[selected]
                 current.content(vm)
             }
         }
