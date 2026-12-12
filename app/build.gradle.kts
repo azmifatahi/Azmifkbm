@@ -1,4 +1,6 @@
 import java.io.File
+import java.security.KeyStore
+import java.security.PrivateKey
 import java.util.Properties
 
 plugins {
@@ -40,22 +42,22 @@ fun ensureJksKeystore(): File {
     if (!p12.exists()) return jks.takeIf { it.exists() } ?: p12
     if (!jks.exists() || jks.lastModified() < p12.lastModified()) {
         try {
-            val src = java.security.KeyStore.getInstance("PKCS12")
+            val src = KeyStore.getInstance("PKCS12")
             p12.inputStream().use { src.load(it, signingStorePassword.toCharArray()) }
-            val dst = java.security.KeyStore.getInstance("JKS")
+            val dst = KeyStore.getInstance("JKS")
             dst.load(null, signingStorePassword.toCharArray())
             val alias = src.aliases().toList().firstOrNull() ?: signingKeyAlias
-            val key = src.getKey(alias, signingStorePassword.toCharArray()) as? java.security.PrivateKey
+            val key = src.getKey(alias, signingStorePassword.toCharArray()) as? PrivateKey
             val chain = src.getCertificateChain(alias)
             if (key != null && chain != null) {
                 dst.setEntry(
                     alias,
-                    java.security.KeyStore.PrivateKeyEntry(
+                    KeyStore.PrivateKeyEntry(
                         key,
                         chain,
-                        java.security.KeyStore.PasswordProtection(signingKeyPassword.toCharArray())
+                        KeyStore.PasswordProtection(signingKeyPassword.toCharArray())
                     ),
-                    java.security.KeyStore.PasswordProtection(signingStorePassword.toCharArray())
+                    KeyStore.PasswordProtection(signingStorePassword.toCharArray())
                 )
                 jks.parentFile?.mkdirs()
                 jks.outputStream().use { dst.store(it, signingStorePassword.toCharArray()) }
