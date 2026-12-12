@@ -43,15 +43,21 @@ jobs:
           STATUS=0
           gradle :app:assembleDebug --no-daemon --stacktrace 2>&1 | tee gradle-build.log || STATUS=$?
           if [ "$STATUS" != "0" ]; then
-            # Surface the failure as annotations — the log archive host is not
-            # reachable from every client, annotations are readable via API.
-            BLOCK=$(grep -E -A14 "What went wrong" gradle-build.log | head -22)
-            if [ -z "$BLOCK" ]; then BLOCK=$(tail -22 gradle-build.log); fi
-            printf '%s\n' "$BLOCK" | sed 's/^/::error::/'
-            grep -E "^e: |error: |FAILED|Unresolved|Caused by:" gradle-build.log | head -10 | sed 's/^/::error::/' || true
-            # Compiler diagnostics sometimes never match the greps above —
-            # always surface the log tail so the real error is API-readable.
-            tail -n 15 gradle-build.log | sed 's/^/::error::tail: /'
+            # ONE annotation holds the whole diagnosis: GitHub silently caps
+            # annotations at ~10 per step, and multi-line messages must use
+            # %0A escapes. The log archive host is unreachable from clients,
+            # so the API annotation is the only readable channel.
+            MSG=$(
+              {
+                echo "=== What went wrong ==="
+                grep -E -A14 "What went wrong" gradle-build.log | head -22
+                echo "=== compiler errors (e:) ==="
+                grep -E "^e: |error: |FAILED|Unresolved|Caused by:" gradle-build.log | head -20
+                echo "=== log tail ==="
+                tail -n 30 gradle-build.log
+              } | sed -e 's/%/%25/g' -e 's/\r/%0D/g' -e 's/$/%0A/' | tr -d '\n'
+            )
+            echo "::error::$MSG"
             exit "$STATUS"
           fi
 
