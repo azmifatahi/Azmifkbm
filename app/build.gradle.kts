@@ -122,6 +122,10 @@ android {
     }
     packaging {
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
+        // BouncyCastle ships the same OSGi manifest from every multi-release
+        // JAR — mergeDebugJavaResource dies without this.
+        resources.excludes += "META-INF/versions/9/OSGI-INF/MANIFEST.MF"
+        resources.excludes += "**/module-info.class"
     }
 }
 
