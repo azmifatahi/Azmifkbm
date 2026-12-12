@@ -38,7 +38,17 @@ jobs:
           "$SDKMANAGER" "platforms;android-35" "build-tools;34.0.0" > /dev/null
 
       - name: Build debug APK
-        run: gradle :app:assembleDebug --no-daemon --stacktrace
+        run: |
+          set -o pipefail
+          STATUS=0
+          gradle :app:assembleDebug --no-daemon --stacktrace 2>&1 | tee gradle-build.log || STATUS=$?
+          if [ "$STATUS" != "0" ]; then
+            # Surface the failure as annotations — the log archive host is not
+            # reachable from every client, annotations are readable via API.
+            grep -E "^e: |error:|What went wrong|Caused by:|FAILURE:|Could not |Execution failed" gradle-build.log \
+              | head -60 | sed 's/^/::error::/' || echo "::error::Gradle build failed (no matched lines — see run log)"
+            exit "$STATUS"
+          fi
 
       - name: Unit tests
         run: gradle :app:testDebugUnitTest --no-daemon || true
