@@ -63,9 +63,9 @@ class AppUpdater(private val context: Context) {
                         }
                     }
                 }
-                false
+                return false
             } catch (e: Exception) {
-                false
+                return false
             }
         }
 
