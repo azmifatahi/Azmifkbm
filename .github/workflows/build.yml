@@ -67,7 +67,7 @@ jobs:
           STATUS=0
           gradle :app:testDebugUnitTest --no-daemon 2>&1 | tee gradle-test.log || STATUS=$?
           if [ "$STATUS" != "0" ]; then
-            grep -E "FAILED|failed|AssertionError|expected:|What went wrong" gradle-test.log \
+            grep -E "FAILED|failed|AssertionError|expected:|What went wrong|^e: |error:" gradle-test.log \
               | head -60 | sed 's/^/::error::/' || echo "::error::Unit tests failed"
             exit "$STATUS"
           fi
