@@ -85,8 +85,10 @@ class AppUpdaterTest {
     fun truncatedZipFailsApkCheck() {
         val f = validZip()
         try {
-            // Cut off the end-of-central-directory record.
-            f.setLength(f.length() - 40)
+            // Cut off the end-of-central-directory record (File has no
+            // setLength — rewrite a shortened copy instead).
+            val data = f.readBytes()
+            f.writeBytes(data.copyOf(data.size - 40))
             assertFalse(AppUpdater.isValidApk(f))
         } finally {
             f.delete()
