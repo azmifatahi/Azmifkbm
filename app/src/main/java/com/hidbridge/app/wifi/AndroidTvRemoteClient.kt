@@ -433,6 +433,8 @@ class AndroidTvRemoteClient(
                 pinned[host] = fp
                 prefs.edit().putString(host, fp).apply()
             }
+            reachedCodePrompt = false // pairing finished — a later control
+            // failure must not look like "waiting for the user".
             _state.value = SessionState.IDLE
             _status.value = context.getString(R.string.wc_05)
             Log.i(TAG, "paired with $host")

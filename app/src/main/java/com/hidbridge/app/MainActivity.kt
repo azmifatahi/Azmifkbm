@@ -44,6 +44,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -230,7 +231,18 @@ private fun AppRoot(vm: MainViewModel) {
                                     modifier = Modifier.size(22.dp)
                                 )
                             },
-                            label = { Text(stringResource(dest.labelRes)) }
+                            label = {
+                                // One line, always: six tabs on a narrow
+                                // screen wrapped the longer labels (e.g.
+                                // "الاختصارات") onto two rows.
+                                Text(
+                                    text = stringResource(dest.labelRes),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    fontSize = 10.sp,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                )
+                            }
                         )
                     }
                 }

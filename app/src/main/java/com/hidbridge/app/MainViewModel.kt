@@ -107,6 +107,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private var desiredTarget: TransportTarget? = null
     private var reconnectAttempts = 0
     private var userStopped = false
+    private var nextRetryAt = 0L
+    private var connectJob: kotlinx.coroutines.Job? = null
 
     init {
         // Persist the last working session.
@@ -123,18 +125,33 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 }
         }
 
-        // Reconnect automatically after an unexpected drop.
+        // Automatic reconnect: keep retrying after ANY drop or failed
+        // attempt. ERROR used to be terminal — one failed retry and the app
+        // stayed disconnected until a manual tap, which is exactly what
+        // happened after returning from the background. Retries continue
+        // with capped backoff for as long as a target is desired and the
+        // user hasn't disconnected; an attempt that reached the TV's
+        // on-screen code stops the loop (it needs the user, not a retry).
         viewModelScope.launch {
-            connectionState.collect { state ->
-                if (state != TransportState.DISCONNECTED ||
-                    userStopped || desiredTarget == null
-                ) return@collect
-                if (++reconnectAttempts > 6) return@collect
-                kotlinx.coroutines.delay(1_500L * reconnectAttempts)
-                val target = desiredTarget ?: return@collect
-                if (!userStopped && connectionState.value == TransportState.DISCONNECTED) {
-                    currentTransport().connect(target)
+            while (true) {
+                kotlinx.coroutines.delay(1_000)
+                val target = desiredTarget ?: continue
+                if (userStopped) continue
+                val st = connectionState.value
+                if (st == TransportState.CONNECTED) {
+                    reconnectAttempts = 0
+                    continue
                 }
+                if (st == TransportState.CONNECTING || st == TransportState.SCANNING) continue
+                if (st == TransportState.ERROR && pairingNeedsUser()) {
+                    userStopped = true
+                    continue
+                }
+                val now = System.currentTimeMillis()
+                if (now < nextRetryAt) continue
+                reconnectAttempts++
+                nextRetryAt = now + (1_500L * reconnectAttempts).coerceAtMost(20_000L)
+                launchConnect(target)
             }
         }
 
@@ -210,20 +227,47 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
 
     fun connect(target: TransportTarget) {
-        val transport = currentTransport()
         desiredTarget = target
         userStopped = false
         reconnectAttempts = 0
-        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-            transport.connect(target)
+        nextRetryAt = 0L
+        // A manual tap wins: cancel any in-flight (auto) attempt and run now.
+        connectJob?.cancel()
+        val transport = currentTransport()
+        connectJob = viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            try {
+                transport.connect(target)
+            } catch (e: Exception) {
+                Log.w(TAG, "connect failed: ${e.message}")
+            }
         }
     }
 
     fun disconnect() {
         userStopped = true
         desiredTarget = null
+        connectJob?.cancel()
         currentTransport().disconnect()
     }
+
+    /** Single-flight connect used by the retry loop (keeps its backoff). */
+    private fun launchConnect(target: TransportTarget) {
+        if (connectJob?.isActive == true) return
+        val transport = currentTransport()
+        connectJob = viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            try {
+                transport.connect(target)
+            } catch (e: Exception) {
+                Log.w(TAG, "auto connect failed: ${e.message}")
+            }
+        }
+    }
+
+    /** True when the last Wi-Fi attempt reached the TV's on-screen code. */
+    private fun pairingNeedsUser(): Boolean =
+        activeTransport.value.let {
+            it is WifiZeroInstallTransport && it.tvClient.reachedCodePrompt
+        }
 
     /** Convenience targets used by the Connection Hub quick actions. */
     fun connectLaptopWithoutBluetooth() {
@@ -640,6 +684,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * continue the install without making the user tap again.
      */
     fun onAppResumed() {
+        // Returning to the app: if the link died while we were away (the TV
+        // drops idle sockets, the phone dozes), let the retry loop fire
+        // immediately instead of waiting out the backoff — the connection
+        // should be back by the time the user looks at the screen.
+        if (!userStopped && desiredTarget != null) {
+            val st = connectionState.value
+            if (st == TransportState.DISCONNECTED || st == TransportState.ERROR) {
+                nextRetryAt = 0L
+            }
+        }
         val state = _updateState.value
         val info = state.available ?: return
         if (!state.pendingInstall || state.downloading != null) return
