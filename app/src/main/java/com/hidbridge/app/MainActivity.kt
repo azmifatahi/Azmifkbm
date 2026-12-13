@@ -63,20 +63,30 @@ class MainActivity : ComponentActivity() {
      * In-app language override (Settings → Language). The default keeps the
      * phone's own locale, so the app is Arabic on an Arabic phone and
      * English on an English one — automatically.
+     *
+     * IMPORTANT: this runs BEFORE super.attachBaseContext, so the Activity's
+     * own ContextWrapper is not attached yet — every service (including
+     * SharedPreferences) must be reached through [newBase], never through
+     * `this`, or every launch dies with an NPE before the UI appears.
      */
     override fun attachBaseContext(newBase: Context) {
-        super.attachBaseContext(localizedBase(newBase))
+        val lang = try {
+            newBase.getSharedPreferences("hidbridge_settings", Context.MODE_PRIVATE)
+                .getString("app_lang", "") ?: ""
+        } catch (e: Exception) {
+            "" // never let language lookup block startup
+        }
+        super.attachBaseContext(if (lang.isEmpty()) newBase else localizedBase(newBase, lang))
     }
 
-    private fun localizedBase(base: Context): Context {
-        val lang = getSharedPreferences("hidbridge_settings", Context.MODE_PRIVATE)
-            .getString("app_lang", "") ?: ""
-        if (lang.isEmpty()) return base
+    private fun localizedBase(base: Context, lang: String): Context = try {
         val locale = java.util.Locale(lang)
         val config = android.content.res.Configuration(base.resources.configuration)
         config.setLocale(locale)
         config.setLayoutDirection(locale)
-        return base.createConfigurationContext(config)
+        base.createConfigurationContext(config)
+    } catch (e: Exception) {
+        base
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
