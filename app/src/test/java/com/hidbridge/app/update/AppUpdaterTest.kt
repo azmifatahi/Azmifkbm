@@ -60,12 +60,15 @@ class AppUpdaterTest {
     private fun validZip(): File {
         val f = File.createTempFile("apkcheck", ".apk")
         f.deleteOnExit()
+        // Random (incompressible) payload: a zero-filled entry deflates to
+        // almost nothing and the zip would fall under isValidApk's size floor.
+        val rnd = java.util.Random(42)
         ZipOutputStream(f.outputStream()).use { z ->
             z.putNextEntry(ZipEntry("AndroidManifest.xml"))
             z.write(byteArrayOf(1, 2, 3, 4))
             z.closeEntry()
             z.putNextEntry(ZipEntry("classes.dex"))
-            z.write(ByteArray(4096))
+            z.write(ByteArray(4096) { rnd.nextInt(256).toByte() })
             z.closeEntry()
         }
         return f
