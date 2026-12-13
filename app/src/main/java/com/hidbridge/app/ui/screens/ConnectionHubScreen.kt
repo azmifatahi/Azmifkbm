@@ -176,6 +176,35 @@ fun ConnectionHubScreen(vm: MainViewModel) {
             }
         }
 
+        // ---------------- session controls: disconnect / exit ----------------
+        GlassPanel(cornerRadius = 20.dp) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedButton(
+                    onClick = { vm.disconnect() },
+                    enabled = state == TransportState.CONNECTED ||
+                        state == TransportState.CONNECTING,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("قطع الاتصال")
+                }
+                Button(
+                    onClick = {
+                        vm.disconnect()
+                        (context as? android.app.Activity)?.finishAffinity()
+                    },
+                    modifier = Modifier.weight(1f),
+                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error
+                    )
+                ) {
+                    Text("إغلاق التطبيق")
+                }
+            }
+        }
+
         // ---------------- update banner ----------------
         update.available?.let { info ->
             GlassPanel(cornerRadius = 20.dp) {

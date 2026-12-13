@@ -55,16 +55,31 @@ private val DarkColors = darkColorScheme(
 )
 
 /** Ambient gradient backgrounds (light & dark) — same two-color identity. */
-fun backgroundBrush(dark: Boolean): Brush =
-    if (dark) {
-        Brush.verticalGradient(
+/**
+ * Per-tab background gradients — every section gets its own atmosphere
+ * (connection=navy, keyboard=violet, touchpad=teal, remote=slate-plum,
+ * snippets=warm amber, IR=infrared red).
+ */
+fun backgroundBrush(dark: Boolean, tab: Int = 0): Brush {
+    val colors = when (tab) {
+        1 -> if (dark) listOf(Color(0xFF100E28), Color(0xFF1D1748), Color(0xFF100E28))
+        else listOf(Color(0xFFF2F0FC), Color(0xFFE9E5FA), Color(0xFFF2F0FC))
+        2 -> if (dark) listOf(Color(0xFF071A1E), Color(0xFF0E2E30), Color(0xFF071A1E))
+        else listOf(Color(0xFFEAF7F6), Color(0xFFDDF1EE), Color(0xFFEAF7F6))
+        3 -> if (dark) listOf(Color(0xFF151122), Color(0xFF2A1E3D), Color(0xFF151122))
+        else listOf(Color(0xFFF4F0F8), Color(0xFFECE4F2), Color(0xFFF4F0F8))
+        4 -> if (dark) listOf(Color(0xFF1E150D), Color(0xFF352513), Color(0xFF1E150D))
+        else listOf(Color(0xFFFBF4EA), Color(0xFFF7EBDA), Color(0xFFFBF4EA))
+        5 -> if (dark) listOf(Color(0xFF1C0A0C), Color(0xFF38121A), Color(0xFF1C0A0C))
+        else listOf(Color(0xFFFBEEEF), Color(0xFFF8E1E3), Color(0xFFFBEEEF))
+        else -> if (dark) {
             listOf(Color(0xFF0B1020), Color(0xFF131A38), Color(0xFF0B1020))
-        )
-    } else {
-        Brush.verticalGradient(
+        } else {
             listOf(Color(0xFFF3F6FB), Color(0xFFE8EEFB), Color(0xFFF3F6FB))
-        )
+        }
     }
+    return Brush.verticalGradient(colors)
+}
 
 @Composable
 fun HidBridgeContent(

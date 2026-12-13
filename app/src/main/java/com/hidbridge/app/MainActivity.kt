@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.Keyboard
+import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.Mouse
 import androidx.compose.material.icons.filled.SettingsRemote
 import androidx.compose.material.icons.filled.TextSnippet
@@ -44,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.hidbridge.app.ui.screens.ConnectionHubScreen
+import com.hidbridge.app.ui.screens.IrRemoteScreen
 import com.hidbridge.app.ui.screens.KeyboardScreen
 import com.hidbridge.app.ui.screens.SnippetsScreen
 import com.hidbridge.app.ui.screens.TouchpadScreen
@@ -94,6 +96,7 @@ private val destinations = listOf(
     Destination("الكيبورد", Icons.Default.Keyboard) { vm -> KeyboardScreen(vm) },
     Destination("اللمس", Icons.Default.Mouse) { vm -> TouchpadScreen(vm) },
     Destination("الريموت", Icons.Default.SettingsRemote) { vm -> TvRemoteScreen(vm) },
+    Destination("أشعة", Icons.Default.Lightbulb) { vm -> IrRemoteScreen(vm) },
     Destination("الاختصارات", Icons.Default.TextSnippet) { vm -> SnippetsScreen(vm) }
 )
 
@@ -157,7 +160,7 @@ private fun AppRoot(vm: MainViewModel) {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(backgroundBrush(dark))
+            .background(backgroundBrush(dark, selected))
     ) {
         Scaffold(
             containerColor = androidx.compose.ui.graphics.Color.Transparent,

@@ -1,13 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">هيد بريدج</string>
-    <string name="app_full_name">HidBridge — كيبورد وماوس وريموت</string>
+    <string name="app_name">هيد بريدج — تحكم شامل</string>
+    <string name="app_full_name">HidBridge — تحكم شامل: كيبورد وماوس وريموت وبلوتوث وواي فاي وأشعة IR</string>
 
     <!-- Bottom navigation -->
     <string name="nav_connection">الاتصال</string>
     <string name="nav_keyboard">الكيبورد</string>
     <string name="nav_touchpad">اللمس</string>
     <string name="nav_remote">الريموت</string>
+    <string name="nav_ir">أشعة</string>
     <string name="nav_snippets">الاختصارات</string>
 
     <!-- Connection -->

@@ -9,6 +9,11 @@ import com.hidbridge.app.data.SnippetsRepository
 import android.content.Context
 import com.hidbridge.app.hid.HidDescriptor
 import com.hidbridge.app.hid.HidKeymapTranslator
+import com.hidbridge.app.ir.IrBrands
+import com.hidbridge.app.ir.IrEncoder
+import com.hidbridge.app.ir.IrKey
+import com.hidbridge.app.ir.IrSweep
+import com.hidbridge.app.ir.IrTransmitter
 import com.hidbridge.app.transport.BluetoothHidTransport
 import com.hidbridge.app.transport.DeviceKind
 import com.hidbridge.app.transport.InputTransportManager
@@ -190,6 +195,84 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             )
         } catch (e: Exception) {
             null
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Infrared (IR) remote — fully offline, needs only an IR blaster.
+    // ------------------------------------------------------------------
+    private val ir = IrTransmitter(app)
+    private val _irAvailable = MutableStateFlow(ir.isAvailable)
+    val irAvailable: StateFlow<Boolean> = _irAvailable
+    val irCarrierInfo: String get() = ir.carrierInfo
+
+    private val _irBrandIndex = MutableStateFlow(
+        sessionPrefs.getInt("ir_brand", 0).coerceIn(0, IrBrands.ALL.lastIndex)
+    )
+    val irBrandIndex: StateFlow<Int> = _irBrandIndex
+
+    private val _irMessage = MutableStateFlow<String?>(null)
+    val irMessage: StateFlow<String?> = _irMessage
+
+    private val _irSweepRunning = MutableStateFlow(false)
+    val irSweepRunning: StateFlow<Boolean> = _irSweepRunning
+    private var sweepJob: kotlinx.coroutines.Job? = null
+
+    fun selectIrBrand(index: Int) {
+        val safe = index.coerceIn(0, IrBrands.ALL.lastIndex)
+        _irBrandIndex.value = safe
+        sessionPrefs.edit().putInt("ir_brand", safe).apply()
+    }
+
+    fun sendIrKey(key: IrKey) {
+        val brand = IrBrands.ALL[_irBrandIndex.value]
+        val signal = brand.signals[key]
+        if (signal == null) {
+            _irMessage.value = "«${key.label}» غير متاح في ماركة ${brand.name}"
+            return
+        }
+        if (!_irAvailable.value) {
+            _irMessage.value = "الهاتف بدون مستشعر أشعة IR — لا يمكن الإرسال"
+            return
+        }
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            ir.transmit(IrEncoder.encode(signal)).fold(
+                onSuccess = { msg -> _irMessage.value = msg },
+                onFailure = { e ->
+                    _irMessage.value = "فشل الإرسال: ${e.message ?: "خطأ غير معروف"}"
+                }
+            )
+        }
+    }
+
+    /** Walks every distinct power code until stopped — the "does my TV react?" test. */
+    fun toggleIrSweep() {
+        if (sweepJob?.isActive == true) {
+            sweepJob?.cancel()
+            sweepJob = null
+            _irSweepRunning.value = false
+            _irMessage.value = "تم إيقاف الاختبار التلقائي"
+            return
+        }
+        if (!_irAvailable.value) {
+            _irMessage.value = "الهاتف بدون مستشعر أشعة IR — الاختبار غير متاح"
+            return
+        }
+        _irSweepRunning.value = true
+        sweepJob = viewModelScope.launch {
+            val items = IrSweep.ITEMS
+            try {
+                items.forEachIndexed { index, (name, signal) ->
+                    _irMessage.value = "اختبار ${index + 1}/${items.size} — $name"
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        ir.transmit(IrEncoder.encode(signal))
+                    }
+                    kotlinx.coroutines.delay(1_300)
+                }
+                _irMessage.value = "انتهى الاختبار — لو لم يستجب التلفاز جرّب ماركة أخرى"
+            } finally {
+                _irSweepRunning.value = false
+            }
         }
     }
 
