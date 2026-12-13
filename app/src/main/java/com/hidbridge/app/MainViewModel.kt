@@ -614,7 +614,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val checking: Boolean = false,
         val available: AppUpdater.UpdateInfo? = null,
         val downloading: Int? = null,
-        val error: String? = null
+        val error: String? = null,
+        /** True once the user asked to install — lets ON_RESUME continue. */
+        val pendingInstall: Boolean = false,
+        /** The apkUrl whose download completed and passed validation. */
+        val downloadedUrl: String? = null
     )
 
     private val _updateState = MutableStateFlow(UpdateState())
@@ -635,32 +639,100 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun downloadUpdate() {
         val info = _updateState.value.available ?: return
+        // Gate on the "install unknown apps" permission BEFORE downloading —
+        // otherwise the user downloads ~13 MB and only then gets thrown into
+        // Settings, which read as "the update doesn't install".
+        if (!updater.canInstall()) {
+            _updateState.value = _updateState.value.copy(
+                pendingInstall = true,
+                downloadedUrl = null,
+                error = "اسمح أولاً بتثبيت التطبيقات من هذا التطبيق " +
+                    "(ستفتح الإعدادات الآن) ثم عد واضغط «تحديث الآن» مرة أخرى"
+            )
+            updater.openInstallPermission()
+            return
+        }
         viewModelScope.launch {
             try {
-                _updateState.value = _updateState.value.copy(downloading = 0, error = null)
-                updater.download(info.apkUrl).collect { pct ->
-                    _updateState.value = _updateState.value.copy(downloading = pct)
+                _updateState.value = _updateState.value.copy(
+                    downloading = 0, error = null, pendingInstall = true
+                )
+                // A validated file for THIS release may already be on disk
+                // (e.g. the user dismissed the installer) — skip the download.
+                val cached = _updateState.value.downloadedUrl == info.apkUrl &&
+                    AppUpdater.isValidApk(updater.downloadedFile())
+                if (!cached) {
+                    updater.download(info.apkUrl).collect { pct ->
+                        _updateState.value = _updateState.value.copy(downloading = pct)
+                    }
+                    _updateState.value = _updateState.value.copy(downloadedUrl = info.apkUrl)
                 }
-                val file = updater.downloadedFile()
-                if (!updater.canInstall()) {
-                    _updateState.value = _updateState.value.copy(
-                        downloading = null,
-                        error = "اسمح بتثبيت التطبيقات من هذا التطبيق أولاً"
-                    )
-                    updater.openInstallPermission()
-                } else {
-                    _updateState.value = _updateState.value.copy(downloading = null)
-                    updater.install(file)
-                    // Installer is now in front — close our dialog.
-                    _updateState.value = _updateState.value.copy(available = null)
-                }
+                launchInstaller(info.apkUrl)
             } catch (e: Exception) {
-                Log.w(TAG, "download failed", e)
+                Log.w(TAG, "update download failed", e)
                 _updateState.value = _updateState.value.copy(
                     downloading = null,
-                    error = "فشل التحميل: ${e.message}"
+                    error = "فشل التحميل: ${e.message ?: "خطأ في الشبكة"}"
                 )
             }
+        }
+    }
+
+    /** Hands a validated download to the system installer. */
+    private fun launchInstaller(expectedUrl: String) {
+        if (_updateState.value.downloadedUrl != expectedUrl) return
+        val file = updater.downloadedFile()
+        if (!AppUpdater.isValidApk(file)) {
+            _updateState.value = _updateState.value.copy(
+                downloading = null,
+                downloadedUrl = null,
+                error = "الملف المحمّل غير صالح — اضغط «تحديث الآن» لإعادة التحميل"
+            )
+            return
+        }
+        try {
+            updater.install(file)
+            _updateState.value = _updateState.value.copy(
+                downloading = null,
+                available = null,
+                pendingInstall = false,
+                downloadedUrl = null,
+                error = null
+            )
+        } catch (e: Exception) {
+            Log.w(TAG, "installer launch failed", e)
+            _updateState.value = _updateState.value.copy(
+                downloading = null,
+                error = "تعذّر فتح مثبّت النظام: ${e.message ?: "خطأ"} — " +
+                    "جرّب زر «تنزيل من المتصفح»"
+            )
+        }
+    }
+
+    /**
+     * Called from ON_RESUME: if an install was requested and everything is
+     * ready (permission granted after the Settings detour, APK on disk),
+     * continue the install without making the user tap again.
+     */
+    fun onAppResumed() {
+        val state = _updateState.value
+        val info = state.available ?: return
+        if (!state.pendingInstall || state.downloading != null) return
+        if (state.downloadedUrl != info.apkUrl) return
+        if (!updater.canInstall()) return
+        launchInstaller(info.apkUrl)
+    }
+
+    /** Fallback: open the release asset in the browser (own loader/installer). */
+    fun openUpdateInBrowser() {
+        val url = _updateState.value.available?.apkUrl ?: return
+        try {
+            updater.openInBrowser(url)
+        } catch (e: Exception) {
+            Log.w(TAG, "open browser failed", e)
+            _updateState.value = _updateState.value.copy(
+                error = "تعذّر فتح المتصفح للتنزيل اليدوي"
+            )
         }
     }
 

@@ -37,6 +37,38 @@ class AppUpdater(private val context: Context) {
             "https://api.github.com/repos/%s/releases/latest"
         const val APK_NAME = "app-release.apk"
 
+        /**
+         * Structural APK sanity check: ZIP magic bytes + an end-of-central-
+         * directory record. Catches truncated/corrupt downloads that would
+         * otherwise fail in the system installer with a parse error.
+         */
+        fun isValidApk(file: File): Boolean {
+            try {
+                if (!file.isFile || file.length() < 1024L) return false
+                java.io.RandomAccessFile(file, "r").use { r ->
+                    val head = ByteArray(4)
+                    if (r.read(head) != 4) return false
+                    // ZIP local-file-header magic "PK\003\004" (or empty "PK\005\006").
+                    if (head[0] != 0x50.toByte() || head[1] != 0x4B.toByte()) return false
+                    val len = r.length()
+                    val tailLen = minOf(65_536L, len).toInt()
+                    r.seek(len - tailLen)
+                    val tail = ByteArray(tailLen)
+                    r.readFully(tail)
+                    for (i in tail.size - 22 downTo 0) {
+                        if (tail[i] == 0x50.toByte() && tail[i + 1] == 0x4B.toByte() &&
+                            tail[i + 2] == 0x05.toByte() && tail[i + 3] == 0x06.toByte()
+                        ) {
+                            return true
+                        }
+                    }
+                }
+                false
+            } catch (e: Exception) {
+                false
+            }
+        }
+
         /** Compares dotted versions ignoring a leading `v` (v1.2.0 > 1.9.9). */
         fun isNewer(candidate: String, current: String): Boolean {
             val a = candidate.trim().removePrefix("v").removePrefix("V")
@@ -110,42 +142,49 @@ class AppUpdater(private val context: Context) {
         }
     }
 
-    /** Downloads the APK, emitting progress 0..100, and returns the file. */
+    /** Downloads the APK, emitting progress 0..100, and validates the file. */
     fun download(apkUrl: String): Flow<Int> = flow {
         val dir = File(context.cacheDir, "updates").apply { mkdirs() }
         val target = File(dir, APK_NAME)
+        target.delete() // never trust a partial file from a previous attempt
         val conn = URL(apkUrl).openConnection() as HttpURLConnection
         conn.connectTimeout = 10_000
         conn.readTimeout = 30_000
         conn.instanceFollowRedirects = true
+        conn.setRequestProperty("User-Agent", "HidBridge-Updater")
         try {
             if (conn.responseCode != 200) throw IllegalStateException("HTTP ${conn.responseCode}")
             val total = conn.contentLengthLong.takeIf { it > 0 } ?: -1L
+            var done = 0L
             conn.inputStream.use { input ->
                 target.outputStream().use { output ->
                     val buf = ByteArray(64 * 1024)
                     var read: Int
-                    var done = 0L
                     var lastEmit = 0
                     while (input.read(buf).also { read = it } != -1) {
                         output.write(buf, 0, read)
                         done += read
                         if (total > 0) {
-                            val pct = ((done * 100) / total).toInt()
+                            val pct = ((done * 100) / total).toInt().coerceAtMost(99)
                             if (pct != lastEmit) {
                                 lastEmit = pct
                                 emit(pct)
                             }
                         }
                     }
-                    emit(100)
                 }
             }
+            if (total > 0 && done != total) {
+                target.delete()
+                throw IllegalStateException("download incomplete ($done of $total bytes)")
+            }
+            if (!isValidApk(target)) {
+                target.delete()
+                throw IllegalStateException("downloaded file is not a valid APK")
+            }
+            emit(100)
         } finally {
             conn.disconnect()
-        }
-        if (!target.exists() || target.length() == 0L) {
-            throw IllegalStateException("download empty")
         }
     }.flowOn(Dispatchers.IO)
 
@@ -163,6 +202,13 @@ class AppUpdater(private val context: Context) {
             ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             context.startActivity(intent)
         }
+    }
+
+    /** Fallback: open the release download URL in the browser. */
+    fun openInBrowser(url: String) {
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        context.startActivity(intent)
     }
 
     /** Hands the downloaded APK to the system installer. */

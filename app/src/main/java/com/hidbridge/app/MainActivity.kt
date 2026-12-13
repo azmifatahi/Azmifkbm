@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bluetooth
@@ -42,6 +43,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.hidbridge.app.ui.screens.ConnectionHubScreen
@@ -119,6 +121,13 @@ private fun AppRoot(vm: MainViewModel) {
     // downloads + installs straight from the app.
     LaunchedEffect(Unit) { vm.checkForUpdates() }
 
+    // Returning from Settings (the "install unknown apps" permission screen)
+    // or any other interruption: continue a pending install automatically.
+    LifecycleResumeEffect(Unit) {
+        vm.onAppResumed()
+        onPauseOrDispose { }
+    }
+
     update.available?.let { info ->
         AlertDialog(
             onDismissRequest = { vm.dismissUpdate() },
@@ -128,6 +137,12 @@ private fun AppRoot(vm: MainViewModel) {
                     Text(
                         "نزّله وثبّته مباشرة من هنا. نفس التوقيع تماماً، " +
                             "التثبيت يتم فوق النسخة الحالية بدون فقدان بياناتك."
+                    )
+                    Text(
+                        "قد يطلب النظام أولاً السماح بتثبيت التطبيقات من هذا " +
+                            "التطبيق — اسمح ثم يُتابَع التثبيت تلقائياً.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     update.downloading?.let { pct ->
                         Text(
@@ -150,7 +165,12 @@ private fun AppRoot(vm: MainViewModel) {
                 }
             },
             dismissButton = {
-                TextButton(onClick = { vm.dismissUpdate() }) { Text("لاحقاً") }
+                Row {
+                    TextButton(onClick = { vm.openUpdateInBrowser() }) {
+                        Text("تنزيل من المتصفح")
+                    }
+                    TextButton(onClick = { vm.dismissUpdate() }) { Text("لاحقاً") }
+                }
             }
         )
     }
