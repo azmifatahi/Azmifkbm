@@ -136,6 +136,44 @@ class AndroidTvRemoteClient(
     private val _isOn = MutableStateFlow<Boolean?>(null)
     val isOn: StateFlow<Boolean?> = _isOn
 
+    /**
+     * True once the TV reached the on-screen-code stage in the current
+     * [pair] attempt. Port-fallback loops use this to stop retrying other
+     * ports after the handshake actually worked (a wrong code must not be
+     * followed by a second pairing prompt on another port).
+     */
+    @Volatile
+    var reachedCodePrompt: Boolean = false
+        private set
+
+    private var certFailure = false
+
+    /**
+     * True (once) when the last [connectRemote] failure was a certificate /
+     * TLS-pin problem — the only failure the caller can self-heal by
+     * forgetting the pin and re-pairing.
+     */
+    fun consumeCertificateFailure(): Boolean {
+        val r = certFailure
+        certFailure = false
+        return r
+    }
+
+    private fun isCertFailure(e: Throwable): Boolean {
+        var t: Throwable? = e
+        while (t != null) {
+            if (t is javax.net.ssl.SSLHandshakeException ||
+                t is java.security.cert.CertificateException
+            ) return true
+            val msg = t.message ?: ""
+            if (msg.contains("certificate", ignoreCase = true) ||
+                msg.contains("re-pair", ignoreCase = true)
+            ) return true
+            t = t.cause
+        }
+        return false
+    }
+
     private val _currentApp = MutableStateFlow("")
     val currentApp: StateFlow<String> = _currentApp
 
@@ -279,11 +317,12 @@ class AndroidTvRemoteClient(
     suspend fun pair(host: String, pairPort: Int = DEFAULT_PAIR_PORT): Boolean {
         _state.value = SessionState.PAIRING
         _status.value = context.getString(R.string.wc_02)
+        reachedCodePrompt = false
         closeSocketOnly()
 
         var ssl: SSLSocket? = null
         return try {
-            ssl = withTimeout(10_000) { tlsConnect(host, pairPort, pinFingerprint = null) }
+            ssl = withTimeout(20_000) { tlsConnect(host, pairPort, pinFingerprint = null) }
             socket = ssl
             ssl.soTimeout = READ_TIMEOUT_MS.toInt() // bound every blocking read
             val out = ssl.outputStream
@@ -349,6 +388,7 @@ class AndroidTvRemoteClient(
                     fields.any { it is ProtoField.Len && it.field == 31 } -> {
                         // configuration_ack → the TV is now showing the code
                         awaitingCode = true
+                        reachedCodePrompt = true
                         _state.value = SessionState.WAITING_CODE
                         _status.value = context.getString(R.string.wc_03)
                         break
@@ -466,6 +506,7 @@ class AndroidTvRemoteClient(
             true
         } catch (e: Exception) {
             Log.w(TAG, "connectRemote failed", e)
+            certFailure = isCertFailure(e)
             _state.value = SessionState.ERROR
             _status.value = context.getString(R.string.wc_10, e.message)
             false

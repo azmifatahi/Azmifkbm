@@ -138,7 +138,9 @@ class WifiZeroInstallTransport(
             mode = Mode.TV
             discovery.stop()
 
-            val ports = discovery.portsFor(target.port ?: AndroidTvRemoteClient.DEFAULT_COMMAND_PORT)
+            val advertised = target.port?.takeIf { it in 1..65535 }
+                ?: AndroidTvRemoteClient.DEFAULT_COMMAND_PORT
+            val ports = discovery.portsFor(advertised)
             _state.value = TransportState.CONNECTING
             _statusMessage.value = if (tvClient.isPaired(host)) {
                 context.getString(R.string.wf_05, target.name)
@@ -146,16 +148,54 @@ class WifiZeroInstallTransport(
                 context.getString(R.string.wf_06, target.name)
             }
 
-            if (!tvClient.isPaired(host)) {
-                val paired = tvClient.pair(host, ports.first) // suspends at WAITING_CODE
-                if (!paired) {
-                    _state.value = TransportState.ERROR
-                    _statusMessage.value = tvClient.status.value
-                    return
+            // Pairing port fallback: TVs that advertise a non-standard command
+            // port get a derived pairing port that is sometimes refused. A
+            // refused port fails fast; a port that reaches the on-screen-code
+            // prompt stops the loop (a rejected code must not re-prompt).
+            suspend fun runPairing(): Boolean {
+                val pairPorts = listOf(
+                    ports.first,
+                    AndroidTvRemoteClient.DEFAULT_PAIR_PORT,
+                    advertised,
+                    AndroidTvRemoteClient.DEFAULT_COMMAND_PORT
+                ).distinct()
+                for (p in pairPorts) {
+                    if (tvClient.pair(host, p)) return true
+                    if (tvClient.reachedCodePrompt) return false
                 }
+                return false
             }
 
-            val ok = tvClient.connectRemote(host, ports.second)
+            if (!tvClient.isPaired(host) && !runPairing()) {
+                _state.value = TransportState.ERROR
+                _statusMessage.value = tvClient.status.value
+                return
+            }
+
+            // Command session: advertised/derived port first, then the
+            // standard one. Never fall back to the pairing port — the TV
+            // accepts TLS there but never starts the remote handshake.
+            val cmdPorts = listOf(
+                ports.second,
+                advertised,
+                AndroidTvRemoteClient.DEFAULT_COMMAND_PORT
+            ).distinct().filter { it != AndroidTvRemoteClient.DEFAULT_PAIR_PORT }
+            var ok = false
+            for (p in cmdPorts) {
+                ok = tvClient.connectRemote(host, p)
+                if (ok) break
+                // Pinned certificate no longer matches the TV (factory reset,
+                // TV update, another TV behind the same IP): forget the pin
+                // and re-pair once instead of failing on every attempt.
+                if (tvClient.consumeCertificateFailure() && tvClient.isPaired(host)) {
+                    tvClient.forget(host)
+                    _statusMessage.value = context.getString(R.string.wf_06, target.name)
+                    if (runPairing()) {
+                        ok = tvClient.connectRemote(host, p)
+                    }
+                    break
+                }
+            }
             _state.value = if (ok) TransportState.CONNECTED else TransportState.ERROR
             if (ok && tvClient.state.value != AndroidTvRemoteClient.SessionState.READY) {
                 // The reader died inside the handshake window — never claim

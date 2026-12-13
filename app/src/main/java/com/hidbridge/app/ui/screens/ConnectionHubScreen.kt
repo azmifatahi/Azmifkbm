@@ -77,6 +77,11 @@ fun ConnectionHubScreen(vm: MainViewModel) {
     val current by vm.currentTarget.collectAsStateWithLifecycle()
 
     var showPairingDialog by remember { mutableStateOf(false) }
+    // Latched once the user answers the prompt: WAITING_CODE stays set until
+    // the secret round-trip finishes, so without this latch the dialog would
+    // re-open mid-handshake — and a stray cancel there kills a pairing that
+    // was actually succeeding.
+    var pairingAnswered by remember { mutableStateOf(false) }
 
     // Bluetooth enable / discoverable launchers --------------------------------
     val enableBtLauncher = rememberLauncherForActivityResult(
@@ -142,7 +147,10 @@ fun ConnectionHubScreen(vm: MainViewModel) {
 
     // Auto-show the PIN dialog while the TV handshake waits for the code
     if (pairingState == com.hidbridge.app.wifi.AndroidTvRemoteClient.SessionState.WAITING_CODE) {
-        showPairingDialog = true
+        if (!pairingAnswered) showPairingDialog = true
+    } else {
+        pairingAnswered = false
+        showPairingDialog = false
     }
 
     Column(
@@ -379,10 +387,12 @@ fun ConnectionHubScreen(vm: MainViewModel) {
     if (showPairingDialog) {
         PairingCodeDialog(
             onConfirm = { code ->
+                pairingAnswered = true
                 vm.submitPairingCode(code)
                 showPairingDialog = false
             },
             onCancel = {
+                pairingAnswered = true
                 vm.cancelPairing()
                 showPairingDialog = false
             }
