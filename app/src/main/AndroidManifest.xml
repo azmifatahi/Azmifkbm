@@ -41,13 +41,6 @@
         android:name="android.hardware.bluetooth"
         android:required="false" />
 
-    <!-- ============ Consumer infrared (IR blaster) ============ -->
-    <!-- Install-time permission required by ConsumerIrService.transmit(). -->
-    <uses-permission android:name="android.permission.TRANSMIT_IR" />
-    <uses-feature
-        android:name="android.hardware.consumerir"
-        android:required="false" />
-
     <application
         android:name=".HidBridgeApp"
         android:allowBackup="true"

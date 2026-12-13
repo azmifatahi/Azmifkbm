@@ -95,6 +95,26 @@ class WifiZeroInstallTransport(
     @Volatile
     var mode: Mode = Mode.TV
 
+    init {
+        // When the TV drops the socket, the client flips to DISCONNECTED but
+        // this transport used to keep claiming CONNECTED — the remote then
+        // looked alive while every key vanished. Mirror the client's death
+        // here so the UI tells the truth and the ViewModel's auto-reconnect
+        // (backoff) kicks in.
+        scope.launch {
+            tvClient.state.collect { s ->
+                if (mode != Mode.TV) return@collect
+                if (_state.value != TransportState.CONNECTED) return@collect
+                if (s == AndroidTvRemoteClient.SessionState.DISCONNECTED ||
+                    s == AndroidTvRemoteClient.SessionState.ERROR
+                ) {
+                    _statusMessage.value = "انقطع الاتصال بالتلفاز — إعادة المحاولة…"
+                    _state.value = TransportState.DISCONNECTED
+                }
+            }
+        }
+    }
+
     // ------------------------------------------------------------------
     // InputTransportManager
     // ------------------------------------------------------------------
@@ -136,6 +156,11 @@ class WifiZeroInstallTransport(
 
             val ok = tvClient.connectRemote(host, ports.second)
             _state.value = if (ok) TransportState.CONNECTED else TransportState.ERROR
+            if (ok && tvClient.state.value != AndroidTvRemoteClient.SessionState.READY) {
+                // The reader died inside the handshake window — never claim
+                // CONNECTED for a socket that is already gone.
+                _state.value = TransportState.DISCONNECTED
+            }
             _statusMessage.value = tvClient.status.value
         } else {
             // Laptop → local browser bridge (zero-install)

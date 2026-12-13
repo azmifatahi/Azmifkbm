@@ -163,6 +163,17 @@ class AndroidTvRemoteClient(
                     task()
                 } catch (e: Exception) {
                     Log.w(TAG, "write failed: ${e.message}")
+                    // An IOException on the wire means the socket is gone.
+                    // Tear it down and flip to DISCONNECTED so the transport
+                    // (and the auto-reconnect) react instead of silently
+                    // swallowing every key press that follows.
+                    if (e is java.io.IOException) {
+                        closeSocketOnly()
+                        readerJob?.cancel()
+                        readerJob = null
+                        _state.value = SessionState.DISCONNECTED
+                        _status.value = "انقطع الاتصال بالتلفاز"
+                    }
                 }
             }
         }
