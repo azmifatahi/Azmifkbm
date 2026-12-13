@@ -272,11 +272,10 @@ private fun IrButton(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
-    val shape = if (modifier == Modifier) RoundedCornerShape(14.dp) else CircleShape
     OutlinedButton(
         onClick = onClick,
         enabled = enabled,
-        modifier = modifier.then(Modifier.size(width = 64.dp, height = 44.dp).let { Modifier }),
+        modifier = modifier.defaultMinSize(minWidth = 60.dp, minHeight = 44.dp),
         shape = RoundedCornerShape(14.dp),
         colors = if (destructive) {
             ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
