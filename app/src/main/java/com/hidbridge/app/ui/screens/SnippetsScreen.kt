@@ -47,6 +47,8 @@ import com.hidbridge.app.ui.GlassPanel
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import androidx.compose.ui.res.stringResource
+import com.hidbridge.app.R
 
 /**
  * Full snippet manager: search, add, edit, delete plus JSON backup
@@ -95,11 +97,11 @@ fun SnippetsScreen(vm: MainViewModel) {
                     horizontalArrangement = Arrangement.SpaceBetween,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("اختصارات النصوص", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
+                    Text(stringResource(R.string.snippets_title), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
                     Button(onClick = { editing = null; showDialog = true }) {
                         Icon(Icons.Default.Add, null, Modifier.size(18.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("إضافة")
+                        Text(stringResource(R.string.sn_02))
                     }
                 }
 
@@ -108,7 +110,7 @@ fun SnippetsScreen(vm: MainViewModel) {
                     onValueChange = { vm.setSnippetQuery(it) },
                     singleLine = true,
                     leadingIcon = { Icon(Icons.Default.Search, null) },
-                    placeholder = { Text("بحث في الاختصارات…") },
+                    placeholder = { Text(stringResource(R.string.snippets_search)) },
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(14.dp)
                 )
@@ -120,7 +122,7 @@ fun SnippetsScreen(vm: MainViewModel) {
                     ) {
                         Icon(Icons.Default.FileUpload, null, Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("تصدير")
+                        Text(stringResource(R.string.sn_04))
                     }
                     OutlinedButton(
                         onClick = { importLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
@@ -128,7 +130,7 @@ fun SnippetsScreen(vm: MainViewModel) {
                     ) {
                         Icon(Icons.Default.FileDownload, null, Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("استيراد")
+                        Text(stringResource(R.string.sn_05))
                     }
                 }
             }
@@ -137,8 +139,8 @@ fun SnippetsScreen(vm: MainViewModel) {
         if (snippets.isEmpty()) {
             GlassPanel(modifier = Modifier.fillMaxWidth()) {
                 Text(
-                    if (query.isBlank()) "لا توجد اختصارات بعد — أضف اختصارك الأول"
-                    else "لا نتائج مطابقة",
+                    if (query.isBlank()) stringResource(R.string.snippets_empty)
+                    else stringResource(R.string.sn_07),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -183,18 +185,18 @@ private fun SnippetRow(snippet: SnippetEntity, onEdit: () -> Unit, onDelete: () 
                     maxLines = 2
                 )
                 Text(
-                    "استُخدم ${snippet.useCount} مرة • " +
+                    stringResource(R.string.sn_08, snippet.useCount) +
                         SimpleDateFormat("yyyy/MM/dd", Locale.US).format(Date(snippet.updatedAt)),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
             IconButton(onClick = onEdit) {
-                Icon(Icons.Default.Edit, "تعديل", Modifier.size(20.dp))
+                Icon(Icons.Default.Edit, stringResource(R.string.sn_09), Modifier.size(20.dp))
             }
             IconButton(onClick = onDelete) {
                 Icon(
-                    Icons.Default.Delete, "حذف", Modifier.size(20.dp),
+                    Icons.Default.Delete, stringResource(R.string.snippets_delete), Modifier.size(20.dp),
                     tint = MaterialTheme.colorScheme.error
                 )
             }
@@ -237,7 +239,7 @@ private fun SnippetDialog(
         GlassPanel {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
-                    if (existing == null) "إضافة اختصار" else "تعديل الاختصار",
+                    if (existing == null) stringResource(R.string.snippets_add) else stringResource(R.string.sn_12),
                     fontWeight = FontWeight.Bold,
                     style = MaterialTheme.typography.titleMedium
                 )
@@ -245,7 +247,7 @@ private fun SnippetDialog(
                     value = trigger,
                     onValueChange = { if (it.length <= 3) trigger = it },
                     singleLine = true,
-                    label = { Text("الاختصار (1–3 أحرف)") },
+                    label = { Text(stringResource(R.string.snippets_trigger)) },
                     supportingText = { Text("${trigger.length}/3") },
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp)
@@ -253,18 +255,18 @@ private fun SnippetDialog(
                 OutlinedTextField(
                     value = expansion,
                     onValueChange = { expansion = it },
-                    label = { Text("النص الكامل / القالب") },
+                    label = { Text(stringResource(R.string.sn_14)) },
                     minLines = 3,
                     maxLines = 6,
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp)
                 )
                 Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
-                    TextButton(onClick = onDismiss) { Text("إلغاء") }
+                    TextButton(onClick = onDismiss) { Text(stringResource(R.string.sn_15)) }
                     Button(
                         onClick = { onSave(trigger.trim(), expansion) },
                         enabled = trigger.isNotBlank() && expansion.isNotBlank()
-                    ) { Text("حفظ") }
+                    ) { Text(stringResource(R.string.snippets_save)) }
                 }
             }
         }

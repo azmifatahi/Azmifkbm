@@ -70,8 +70,8 @@ fun backgroundBrush(dark: Boolean, tab: Int = 0): Brush {
         else listOf(Color(0xFFF4F0F8), Color(0xFFECE4F2), Color(0xFFF4F0F8))
         4 -> if (dark) listOf(Color(0xFF1E150D), Color(0xFF352513), Color(0xFF1E150D))
         else listOf(Color(0xFFFBF4EA), Color(0xFFF7EBDA), Color(0xFFFBF4EA))
-        5 -> if (dark) listOf(Color(0xFF1C0A0C), Color(0xFF38121A), Color(0xFF1C0A0C))
-        else listOf(Color(0xFFFBEEEF), Color(0xFFF8E1E3), Color(0xFFFBEEEF))
+        5 -> if (dark) listOf(Color(0xFF14161C), Color(0xFF1F232E), Color(0xFF14161C))
+        else listOf(Color(0xFFF2F4F7), Color(0xFFE7EAF0), Color(0xFFF2F4F7))
         else -> if (dark) {
             listOf(Color(0xFF0B1020), Color(0xFF131A38), Color(0xFF0B1020))
         } else {

@@ -62,6 +62,8 @@ import com.hidbridge.app.hid.HidKeymapTranslator
 import com.hidbridge.app.transport.TransportState
 import com.hidbridge.app.ui.GlassPanel
 import com.hidbridge.app.wifi.AndroidTvRemoteClient
+import androidx.compose.ui.res.stringResource
+import com.hidbridge.app.R
 
 /**
  * Comprehensive TV remote: circular D-pad with a centre OK, plus Back / Home /
@@ -101,10 +103,10 @@ fun TvRemoteScreen(vm: MainViewModel) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.MenuBook, null, tint = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.width(8.dp))
-                    Text("ريموت التلفاز", fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.tv_01), fontWeight = FontWeight.Bold)
                 }
                 Text(
-                    if (connected) "متصل ✓" else "غير متصل",
+                    if (connected) stringResource(R.string.tv_02) else stringResource(R.string.status_disconnected),
                     style = MaterialTheme.typography.labelMedium,
                     color = if (connected) MaterialTheme.colorScheme.secondary
                     else MaterialTheme.colorScheme.error
@@ -130,7 +132,7 @@ fun TvRemoteScreen(vm: MainViewModel) {
             // Up
             DPadButton(
                 icon = Icons.Default.KeyboardArrowUp,
-                contentDescription = "أعلى",
+                contentDescription = stringResource(R.string.tv_04),
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .padding(top = 18.dp)
@@ -139,7 +141,7 @@ fun TvRemoteScreen(vm: MainViewModel) {
             // Down
             DPadButton(
                 icon = Icons.Default.KeyboardArrowDown,
-                contentDescription = "أسفل",
+                contentDescription = stringResource(R.string.tv_05),
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .padding(bottom = 18.dp)
@@ -148,7 +150,7 @@ fun TvRemoteScreen(vm: MainViewModel) {
             // Left
             DPadButton(
                 icon = Icons.Default.KeyboardArrowLeft,
-                contentDescription = "يسار",
+                contentDescription = stringResource(R.string.tv_06),
                 modifier = Modifier
                     .align(Alignment.CenterStart)
                     .padding(start = 18.dp)
@@ -157,7 +159,7 @@ fun TvRemoteScreen(vm: MainViewModel) {
             // Right
             DPadButton(
                 icon = Icons.Default.KeyboardArrowRight,
-                contentDescription = "يمين",
+                contentDescription = stringResource(R.string.tv_07),
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
                     .padding(end = 18.dp)
@@ -188,62 +190,62 @@ fun TvRemoteScreen(vm: MainViewModel) {
 
         // ---------------- quick controls ----------------
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            RemoteButton("رجوع", Icons.AutoMirrored.Filled.ArrowBack) {
+            RemoteButton(stringResource(R.string.remote_back), Icons.AutoMirrored.Filled.ArrowBack) {
                 tap { vm.pressKeyStroke(HidKeymapTranslator.Special.ESC) }
             }
-            RemoteButton("الرئيسية", Icons.Default.Home) {
+            RemoteButton(stringResource(R.string.remote_home), Icons.Default.Home) {
                 tap { vm.pressKeyStroke(HidKeymapTranslator.Special.HOME) }
             }
-            RemoteButton("القائمة", Icons.Default.Menu) {
+            RemoteButton(stringResource(R.string.remote_menu), Icons.Default.Menu) {
                 tap { vm.pressKeyStroke(HidKeymapTranslator.Special.MENU) }
             }
         }
 
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            RemoteButton("صوت +", Icons.Default.VolumeUp) {
+            RemoteButton(stringResource(R.string.remote_vol_up), Icons.Default.VolumeUp) {
                 tap { vm.sendConsumerBit(HidDescriptor.Consumer.VOLUME_UP) }
             }
-            RemoteButton("كتم", Icons.Default.VolumeOff) {
+            RemoteButton(stringResource(R.string.remote_mute), Icons.Default.VolumeOff) {
                 tap { vm.sendConsumerBit(HidDescriptor.Consumer.MUTE) }
             }
-            RemoteButton("صوت −", Icons.Default.VolumeDown) {
+            RemoteButton(stringResource(R.string.remote_vol_down), Icons.Default.VolumeDown) {
                 tap { vm.sendConsumerBit(HidDescriptor.Consumer.VOLUME_DOWN) }
             }
         }
 
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            RemoteButton("تشغيل", Icons.Default.PlayArrow) {
+            RemoteButton(stringResource(R.string.tv_14), Icons.Default.PlayArrow) {
                 tap { vm.sendConsumerBit(HidDescriptor.Consumer.PLAY_PAUSE) }
             }
-            RemoteButton("إيقاف", Icons.Default.Pause) {
+            RemoteButton(stringResource(R.string.tv_15), Icons.Default.Pause) {
                 tap { vm.sendConsumerBit(HidDescriptor.Consumer.STOP) }
             }
-            RemoteButton("التالي", Icons.Default.SkipNext) {
+            RemoteButton(stringResource(R.string.tv_16), Icons.Default.SkipNext) {
                 tap { vm.sendConsumerBit(HidDescriptor.Consumer.NEXT_TRACK) }
             }
-            RemoteButton("السابق", Icons.Default.SkipPrevious) {
+            RemoteButton(stringResource(R.string.tv_17), Icons.Default.SkipPrevious) {
                 tap { vm.sendConsumerBit(HidDescriptor.Consumer.PREV_TRACK) }
             }
         }
 
         // ---------------- channel / picture ----------------
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            RemoteButton("قناة +", Icons.Default.Add, enabled = connected) {
+            RemoteButton(stringResource(R.string.tv_18), Icons.Default.Add, enabled = connected) {
                 tap { vm.sendConsumerBit(HidDescriptor.Consumer.CHANNEL_UP) }
             }
-            RemoteButton("قناة −", Icons.Default.Remove, enabled = connected) {
+            RemoteButton(stringResource(R.string.tv_19), Icons.Default.Remove, enabled = connected) {
                 tap { vm.sendConsumerBit(HidDescriptor.Consumer.CHANNEL_DOWN) }
             }
             RemoteButton(
-                "مصدر", Icons.Default.Input,
+                stringResource(R.string.tv_20), Icons.Default.Input,
                 enabled = connected
             ) { tap { vm.pressTvKey(AndroidTvRemoteClient.Key.TV_INPUT) } }
             RemoteButton(
-                "دليل", Icons.Default.List,
+                stringResource(R.string.tv_21), Icons.Default.List,
                 enabled = connected && wifiMode
             ) { tap { vm.pressTvKey(AndroidTvRemoteClient.Key.GUIDE) } }
             RemoteButton(
-                "معلومات", Icons.Default.Info,
+                stringResource(R.string.tv_22), Icons.Default.Info,
                 enabled = connected
             ) { tap { vm.pressTvKey(AndroidTvRemoteClient.Key.INFO) } }
         }
@@ -251,18 +253,18 @@ fun TvRemoteScreen(vm: MainViewModel) {
         // ---------------- power / settings ----------------
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             RemoteButton(
-                "طاقة", Icons.Default.PowerSettingsNew,
+                stringResource(R.string.tv_23), Icons.Default.PowerSettingsNew,
                 enabled = connected
             ) { tap { vm.pressTvKey(AndroidTvRemoteClient.Key.POWER) } }
             RemoteButton(
-                "إعدادات", Icons.Default.Settings,
+                stringResource(R.string.tv_24), Icons.Default.Settings,
                 enabled = connected
             ) { tap { vm.pressTvKey(AndroidTvRemoteClient.Key.SETTINGS) } }
         }
 
         if (connected && !wifiMode) {
             Text(
-                "الدليل يعمل في وضع الواي فاي — والمصدر والطاقة والمعلومات والإعدادات تعمل في الوضعين",
+                stringResource(R.string.tv_25),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -270,7 +272,7 @@ fun TvRemoteScreen(vm: MainViewModel) {
 
         if (!connected) {
             Text(
-                "غير متصل — افتح قسم الاتصال أولاً",
+                stringResource(R.string.tv_26),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.error
             )

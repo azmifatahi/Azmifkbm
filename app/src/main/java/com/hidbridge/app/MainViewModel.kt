@@ -69,7 +69,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val statusMessage: StateFlow<String> =
         combine(_mode, bluetooth.statusMessage, wifi.statusMessage) { m, bt, wf ->
             if (m == Mode.BLUETOOTH) bt else wf
-        }.stateIn(viewModelScope, SharingStarted.Eagerly, "غير متصل")
+        }.stateIn(viewModelScope, SharingStarted.Eagerly, appCtx.getString(R.string.status_disconnected))
 
     val currentTarget: StateFlow<TransportTarget?> =
         combine(_mode, bluetooth.currentTarget, wifi.currentTarget) { m, bt, wf ->
@@ -229,7 +229,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun connectLaptopWithoutBluetooth() {
         val target = TransportTarget(
             id = "bridge",
-            name = "جسر المتصفح (Laptop)",
+            name = appCtx.getString(R.string.vm_02),
             kind = DeviceKind.LAPTOP,
             host = "local"
         )
@@ -267,7 +267,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 snippetsRepo.save(SnippetEntity(trigger = trigger.trim(), expansion = expansion))
             } catch (e: IllegalArgumentException) {
                 Log.w(TAG, "save rejected: ${e.message}")
-                _toast.value = e.message ?: "تحقق من البيانات"
+                _toast.value = e.message ?: appCtx.getString(R.string.vm_03)
             }
         }
     }
@@ -282,7 +282,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 val json = snippetsRepo.exportJson()
                 onDone(json)
             } catch (e: Exception) {
-                _toast.value = "فشل التصدير: ${e.message}"
+                _toast.value = appCtx.getString(R.string.vm_04, e.message)
             }
         }
     }
@@ -291,10 +291,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try {
                 val n = snippetsRepo.importFrom(uri, getApplication())
-                _toast.value = "تم استيراد $n اختصار"
+                _toast.value = appCtx.getString(R.string.vm_05, n)
                 onDone(n)
             } catch (e: Exception) {
-                _toast.value = "فشل الاستيراد: ${e.message}"
+                _toast.value = appCtx.getString(R.string.vm_06, e.message)
             }
         }
     }
@@ -525,6 +525,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     // ------------------------------------------------------------------
     // Auto-update
     // ------------------------------------------------------------------
+    /** Application context for string resources inside non-composable code. */
+    private val appCtx: Context get() = getApplication<Application>()
+
     val updater = AppUpdater(app)
 
     data class UpdateState(
@@ -549,7 +552,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val info = updater.checkForUpdate()
             _updateState.value = UpdateState(available = info)
             if (info != null) {
-                _toast.value = "يتوفر تحديث جديد: ${info.version}"
+                _toast.value = appCtx.getString(R.string.vm_11, info.version)
             }
         }
     }
@@ -563,8 +566,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             _updateState.value = _updateState.value.copy(
                 pendingInstall = true,
                 downloadedUrl = null,
-                error = "اسمح أولاً بتثبيت التطبيقات من هذا التطبيق " +
-                    "(ستفتح الإعدادات الآن) ثم عد واضغط «تحديث الآن» مرة أخرى"
+                error = appCtx.getString(R.string.vm_12) +
+                    appCtx.getString(R.string.vm_13)
             )
             updater.openInstallPermission()
             return
@@ -589,7 +592,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 Log.w(TAG, "update download failed", e)
                 _updateState.value = _updateState.value.copy(
                     downloading = null,
-                    error = "فشل التحميل: ${e.message ?: "خطأ في الشبكة"}"
+                    error = appCtx.getString(
+                        R.string.vm_14,
+                        e.message ?: appCtx.getString(R.string.vm_net)
+                    )
                 )
             }
         }
@@ -603,7 +609,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             _updateState.value = _updateState.value.copy(
                 downloading = null,
                 downloadedUrl = null,
-                error = "الملف المحمّل غير صالح — اضغط «تحديث الآن» لإعادة التحميل"
+                error = appCtx.getString(R.string.vm_15)
             )
             return
         }
@@ -620,8 +626,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             Log.w(TAG, "installer launch failed", e)
             _updateState.value = _updateState.value.copy(
                 downloading = null,
-                error = "تعذّر فتح مثبّت النظام: ${e.message ?: "خطأ"} — " +
-                    "جرّب زر «تنزيل من المتصفح»"
+                error = appCtx.getString(
+                    R.string.vm_16,
+                    e.message ?: appCtx.getString(R.string.cn_23)
+                ) + appCtx.getString(R.string.vm_17)
             )
         }
     }
@@ -648,7 +656,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         } catch (e: Exception) {
             Log.w(TAG, "open browser failed", e)
             _updateState.value = _updateState.value.copy(
-                error = "تعذّر فتح المتصفح للتنزيل اليدوي"
+                error = appCtx.getString(R.string.vm_18)
             )
         }
     }

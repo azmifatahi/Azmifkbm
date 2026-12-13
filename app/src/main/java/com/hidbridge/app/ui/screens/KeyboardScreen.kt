@@ -46,6 +46,8 @@ import com.hidbridge.app.MainViewModel
 import com.hidbridge.app.hid.HidKeymapTranslator
 import com.hidbridge.app.transport.TransportState
 import com.hidbridge.app.ui.GlassPanel
+import androidx.compose.ui.res.stringResource
+import com.hidbridge.app.R
 
 // ---------------------------------------------------------------------------
 // Keyboard layout model (US QWERTY + Arabic 101 + symbols)
@@ -184,8 +186,8 @@ fun KeyboardScreen(vm: MainViewModel) {
                         Icon(Icons.Default.Language, null, tint = MaterialTheme.colorScheme.primary)
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            text = "لغة الجهاز المستقبل: " +
-                                if (lang == HidKeymapTranslator.TargetLayout.ARABIC) "عربي" else "إنجليزي",
+                            text = stringResource(R.string.kb_57) +
+                                if (lang == HidKeymapTranslator.TargetLayout.ARABIC) stringResource(R.string.kb_lang_arabic) else stringResource(R.string.kb_lang_english),
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.SemiBold
                         )
@@ -206,7 +208,7 @@ fun KeyboardScreen(vm: MainViewModel) {
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        "إرسال Alt+Shift تلقائياً عند التبديل",
+                        stringResource(R.string.kb_61),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -228,7 +230,7 @@ fun KeyboardScreen(vm: MainViewModel) {
                 ) {
                     if (buffer.isEmpty()) {
                         Text(
-                            "اكتب هنا… (الأختصارات تظهر تلقائياً)",
+                            stringResource(R.string.kb_62),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             style = MaterialTheme.typography.bodyMedium
                         )
@@ -265,7 +267,7 @@ fun KeyboardScreen(vm: MainViewModel) {
                     OutlinedButton(
                         onClick = { vm.clearBuffer() },
                         modifier = Modifier.weight(1f)
-                    ) { Text("مسح") }
+                    ) { Text(stringResource(R.string.kb_clear)) }
                     Button(
                         onClick = { vm.commitBuffer(expand = false) },
                         enabled = buffer.isNotEmpty() && connection == TransportState.CONNECTED,
@@ -273,12 +275,12 @@ fun KeyboardScreen(vm: MainViewModel) {
                     ) {
                         Icon(Icons.AutoMirrored.Filled.Send, null, Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("إرسال")
+                        Text(stringResource(R.string.kb_send))
                     }
                 }
                 if (connection != TransportState.CONNECTED) {
                     Text(
-                        "غير متصل — افتح قسم الاتصال أولاً",
+                        stringResource(R.string.kb_65),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.error
                     )
@@ -288,7 +290,7 @@ fun KeyboardScreen(vm: MainViewModel) {
 
         // -------- instant-expansion hint --------
         Text(
-            "اضغط مسافة بعد الاختصار لاستبداله فوراً، أو اختره من الشريط أعلاه",
+            stringResource(R.string.kb_66),
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -390,13 +392,13 @@ private fun KeyboardKey(
     ) {
         when (key.action) {
             KeyAction.BACKSPACE -> Icon(
-                Icons.AutoMirrored.Filled.Backspace, "حذف", Modifier.size(20.dp)
+                Icons.AutoMirrored.Filled.Backspace, stringResource(R.string.snippets_delete), Modifier.size(20.dp)
             )
             KeyAction.SPACE -> Icon(
-                Icons.Default.SpaceBar, "مسافة", Modifier.size(20.dp)
+                Icons.Default.SpaceBar, stringResource(R.string.kb_69), Modifier.size(20.dp)
             )
             KeyAction.ENTER -> Icon(
-                Icons.AutoMirrored.Filled.Send, "إدخال", Modifier.size(18.dp)
+                Icons.AutoMirrored.Filled.Send, stringResource(R.string.kb_70), Modifier.size(18.dp)
             )
             KeyAction.SHIFT -> Icon(
                 Icons.Default.ArrowUpward,

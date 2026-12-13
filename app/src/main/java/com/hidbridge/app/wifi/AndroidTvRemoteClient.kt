@@ -24,6 +24,7 @@ import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.TrustManager
 import javax.net.ssl.X509TrustManager
+import com.hidbridge.app.R
 
 /**
  * Client for Google's **Android TV Remote Service (protocol v2)** — the same
@@ -172,7 +173,7 @@ class AndroidTvRemoteClient(
                         readerJob?.cancel()
                         readerJob = null
                         _state.value = SessionState.DISCONNECTED
-                        _status.value = "انقطع الاتصال بالتلفاز"
+                        _status.value = context.getString(R.string.wc_01)
                     }
                 }
             }
@@ -277,7 +278,7 @@ class AndroidTvRemoteClient(
      */
     suspend fun pair(host: String, pairPort: Int = DEFAULT_PAIR_PORT): Boolean {
         _state.value = SessionState.PAIRING
-        _status.value = "جاري فتح جلسة الاقتران…"
+        _status.value = context.getString(R.string.wc_02)
         closeSocketOnly()
 
         var ssl: SSLSocket? = null
@@ -349,7 +350,7 @@ class AndroidTvRemoteClient(
                         // configuration_ack → the TV is now showing the code
                         awaitingCode = true
                         _state.value = SessionState.WAITING_CODE
-                        _status.value = "أدخل الرمز الستّي المعروض على التلفاز"
+                        _status.value = context.getString(R.string.wc_03)
                         break
                     }
                     else -> Log.w(TAG, "unexpected pairing step: fields=${fields.map { it.field }}")
@@ -361,7 +362,7 @@ class AndroidTvRemoteClient(
             val code = withTimeout(120_000) { pinDeferred!!.await() }
             if (code.length != 6 || code.any { it !in "0123456789abcdefABCDEF" }) {
                 _state.value = SessionState.ERROR
-                _status.value = "الرمز غير صالح (6 أحرف hex)"
+                _status.value = context.getString(R.string.wc_04)
                 closeSocketOnly()
                 return false
             }
@@ -393,13 +394,16 @@ class AndroidTvRemoteClient(
                 prefs.edit().putString(host, fp).apply()
             }
             _state.value = SessionState.IDLE
-            _status.value = "تم الاقتران بنجاح"
+            _status.value = context.getString(R.string.wc_05)
             Log.i(TAG, "paired with $host")
             true
         } catch (e: Exception) {
             Log.w(TAG, "pairing failed", e)
             _state.value = SessionState.ERROR
-            _status.value = "فشل الاقتران: ${e.message ?: "خطأ غير معروف"}"
+            _status.value = context.getString(
+                R.string.wc_06,
+                e.message ?: context.getString(R.string.wc_unk)
+            )
             false
         } finally {
             pinDeferred = null
@@ -432,7 +436,7 @@ class AndroidTvRemoteClient(
 
         val expected = code.substring(0, 2).toInt(16)
         if ((digest[0].toInt() and 0xFF) != expected) {
-            throw IllegalArgumentException("الرمز خاطئ — تأكد من الرمز المعروض على التلفاز")
+            throw IllegalArgumentException(context.getString(R.string.wc_07))
         }
         return digest
     }
@@ -448,7 +452,7 @@ class AndroidTvRemoteClient(
     suspend fun connectRemote(host: String, commandPort: Int = DEFAULT_COMMAND_PORT): Boolean {
         close()
         _state.value = SessionState.CONNECTING
-        _status.value = "جاري الاتصال بالتحكم…"
+        _status.value = context.getString(R.string.wc_08)
         return try {
             val fp = pinned[host]
             val ssl = withTimeout(10_000) { tlsConnect(host, commandPort, fp) }
@@ -458,12 +462,12 @@ class AndroidTvRemoteClient(
             imeFieldCounter = 0
             startReader(ssl.inputStream)
             _state.value = SessionState.READY
-            _status.value = "متصل بالتحكم"
+            _status.value = context.getString(R.string.wc_09)
             true
         } catch (e: Exception) {
             Log.w(TAG, "connectRemote failed", e)
             _state.value = SessionState.ERROR
-            _status.value = "تعذّر الاتصال بالتحكم: ${e.message}"
+            _status.value = context.getString(R.string.wc_10, e.message)
             false
         }
     }
@@ -479,7 +483,7 @@ class AndroidTvRemoteClient(
                 Log.d(TAG, "reader ended: ${e.message}")
             } finally {
                 _state.value = SessionState.DISCONNECTED
-                _status.value = "انقطع الاتصال بالتلفاز"
+                _status.value = context.getString(R.string.wc_01)
             }
         }
     }

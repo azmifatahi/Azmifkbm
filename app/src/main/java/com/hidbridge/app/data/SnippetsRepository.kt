@@ -3,6 +3,7 @@ package com.hidbridge.app.data
 import android.content.Context
 import android.net.Uri
 import android.util.Log
+import com.hidbridge.app.R
 import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
@@ -87,7 +88,7 @@ class SnippetsRepository(private val dao: SnippetDao) {
      *
      * @return number of snippets imported.
      */
-    suspend fun importJson(raw: String): Int {
+    suspend fun importJson(raw: String, context: Context): Int {
         val backup = try {
             json.decodeFromString(Backup.serializer(), raw)
         } catch (e: Exception) {
@@ -96,7 +97,7 @@ class SnippetsRepository(private val dao: SnippetDao) {
                 json.decodeFromString(ListSerializer(SnippetEntity.serializer()), raw)
             } catch (e2: Exception) {
                 Log.w(TAG, "import failed", e2)
-                throw IllegalArgumentException("ملف النسخة الاحتياطية غير صالح")
+                throw IllegalArgumentException(context.getString(R.string.sr_01))
             }
             return merge(list)
         }
@@ -133,7 +134,7 @@ class SnippetsRepository(private val dao: SnippetDao) {
         val jsonText = exportJson()
         context.contentResolver.openOutputStream(uri)?.use { out ->
             out.write(jsonText.toByteArray(Charsets.UTF_8))
-        } ?: throw IllegalStateException("تعذّر فتح ملف الإخراج")
+        } ?: throw IllegalStateException(context.getString(R.string.sr_02))
         return dao.count()
     }
 
@@ -141,7 +142,7 @@ class SnippetsRepository(private val dao: SnippetDao) {
     suspend fun importFrom(uri: Uri, context: Context): Int {
         val text = context.contentResolver.openInputStream(uri)
             ?.use { it.readBytes().toString(Charsets.UTF_8) }
-            ?: throw IllegalStateException("تعذّر فتح ملف الإدخال")
-        return importJson(text)
+            ?: throw IllegalStateException(context.getString(R.string.sr_03))
+        return importJson(text, context)
     }
 }

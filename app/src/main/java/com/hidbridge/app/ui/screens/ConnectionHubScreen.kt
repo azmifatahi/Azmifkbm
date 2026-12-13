@@ -59,6 +59,8 @@ import com.hidbridge.app.transport.DeviceKind
 import com.hidbridge.app.transport.TransportState
 import com.hidbridge.app.transport.TransportTarget
 import com.hidbridge.app.ui.GlassPanel
+import androidx.compose.ui.res.stringResource
+import com.hidbridge.app.R
 
 @Composable
 fun ConnectionHubScreen(vm: MainViewModel) {
@@ -164,14 +166,14 @@ fun ConnectionHubScreen(vm: MainViewModel) {
                     )
                     current?.let {
                         Text(
-                            text = "الهدف: ${it.name}",
+                            text = stringResource(R.string.cn_01, it.name),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
                 IconButton(onClick = { startScan() }) {
-                    Icon(Icons.Default.Search, contentDescription = "بحث")
+                    Icon(Icons.Default.Search, contentDescription = stringResource(R.string.cn_02))
                 }
             }
         }
@@ -188,7 +190,7 @@ fun ConnectionHubScreen(vm: MainViewModel) {
                         state == TransportState.CONNECTING,
                     modifier = Modifier.weight(1f)
                 ) {
-                    Text("قطع الاتصال")
+                    Text(stringResource(R.string.btn_disconnect))
                 }
                 Button(
                     onClick = {
@@ -200,7 +202,7 @@ fun ConnectionHubScreen(vm: MainViewModel) {
                         containerColor = MaterialTheme.colorScheme.error
                     )
                 ) {
-                    Text("إغلاق التطبيق")
+                    Text(stringResource(R.string.cn_04))
                 }
             }
         }
@@ -210,7 +212,7 @@ fun ConnectionHubScreen(vm: MainViewModel) {
             GlassPanel(cornerRadius = 20.dp) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "يتوفر تحديث جديد — ${info.version}",
+                        text = stringResource(R.string.cn_05, info.version),
                         fontWeight = FontWeight.Bold,
                         style = MaterialTheme.typography.titleSmall
                     )
@@ -229,13 +231,13 @@ fun ConnectionHubScreen(vm: MainViewModel) {
                             enabled = dl == null
                         ) {
                             if (dl != null) {
-                                Text("جاري التحميل… $dl%")
+                                Text(stringResource(R.string.cn_06, dl))
                             } else {
-                                Text("تحديث الآن")
+                                Text(stringResource(R.string.update_now))
                             }
                         }
                         TextButton(onClick = { vm.dismissUpdate() }) {
-                            Text("لاحقاً")
+                            Text(stringResource(R.string.update_later))
                         }
                     }
                     update.error?.let {
@@ -252,13 +254,13 @@ fun ConnectionHubScreen(vm: MainViewModel) {
                 onClick = { vm.setMode(MainViewModel.Mode.BLUETOOTH) },
                 shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
                 icon = { Icon(Icons.Default.Bluetooth, null, Modifier.size(18.dp)) }
-            ) { Text("بلوتوث HID") }
+            ) { Text(stringResource(R.string.mode_bluetooth)) }
             SegmentedButton(
                 selected = mode == MainViewModel.Mode.WIFI,
                 onClick = { vm.setMode(MainViewModel.Mode.WIFI) },
                 shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
                 icon = { Icon(Icons.Default.Wifi, null, Modifier.size(18.dp)) }
-            ) { Text("واي فاي") }
+            ) { Text(stringResource(R.string.mode_wifi)) }
         }
 
         // ---------------- actions ----------------
@@ -266,7 +268,7 @@ fun ConnectionHubScreen(vm: MainViewModel) {
             Button(onClick = { startScan() }, modifier = Modifier.weight(1f)) {
                 Icon(Icons.Default.Refresh, null, Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
-                Text(if (state == TransportState.SCANNING || isScanning) "جاري البحث…" else "بحث")
+                Text(if (state == TransportState.SCANNING || isScanning) stringResource(R.string.cn_11) else stringResource(R.string.cn_12))
             }
             if (mode == MainViewModel.Mode.BLUETOOTH) {
                 OutlinedButton(
@@ -290,7 +292,7 @@ fun ConnectionHubScreen(vm: MainViewModel) {
                     },
                     modifier = Modifier.weight(1f)
                 ) {
-                    Text("وضع الاقتران", maxLines = 1)
+                    Text(stringResource(R.string.cn_13), maxLines = 1)
                 }
             }
         }
@@ -299,14 +301,14 @@ fun ConnectionHubScreen(vm: MainViewModel) {
         if (mode == MainViewModel.Mode.WIFI && bridgeRunning) {
             GlassPanel(cornerRadius = 20.dp) {
                 Column {
-                    Text("جسر المتصفح يعمل ✓", fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.cn_14), fontWeight = FontWeight.Bold)
                     Text(
                         vm.wifi.bridge.url,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.primary
                     )
                     Text(
-                        "افتح هذا الرابط في متصفح اللابتوب — بدون أي تثبيت",
+                        stringResource(R.string.cn_15),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -316,7 +318,7 @@ fun ConnectionHubScreen(vm: MainViewModel) {
 
         // ---------------- device list ----------------
         Text(
-            text = if (mode == MainViewModel.Mode.BLUETOOTH) "الأجهزة" else "أجهزة التلفاز",
+            text = if (mode == MainViewModel.Mode.BLUETOOTH) stringResource(R.string.cn_16) else stringResource(R.string.cn_17),
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.Bold
         )
@@ -338,9 +340,9 @@ fun ConnectionHubScreen(vm: MainViewModel) {
             GlassPanel(modifier = Modifier.fillMaxWidth()) {
                 Text(
                     text = if (mode == MainViewModel.Mode.BLUETOOTH)
-                        "لا توجد أجهزة — ابدأ البحث، أو فعّل وضع الاقتران ليرتبط اللابتوب بك"
+                        stringResource(R.string.cn_18)
                     else
-                        "لا يوجد تلفاز — تأكد من اتصال اللابتوب/الهاتف بنفس شبكة الواي فاي ثم ابدأ البحث",
+                        stringResource(R.string.cn_19),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -366,7 +368,7 @@ fun ConnectionHubScreen(vm: MainViewModel) {
                     ) {
                         Icon(Icons.Default.LaptopMac, null, Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("إضافة جسر متصفح للابتوب يدوياً")
+                        Text(stringResource(R.string.cn_20))
                     }
                 }
             }
@@ -392,13 +394,13 @@ fun ConnectionHubScreen(vm: MainViewModel) {
 private fun StatusBadge(state: TransportState) {
     val (color, icon, label) = when (state) {
         TransportState.CONNECTED ->
-            Triple(MaterialTheme.colorScheme.secondary, Icons.Default.CheckCircle, "متصل")
+            Triple(MaterialTheme.colorScheme.secondary, Icons.Default.CheckCircle, stringResource(R.string.status_connected))
         TransportState.SCANNING, TransportState.CONNECTING ->
-            Triple(MaterialTheme.colorScheme.primary, Icons.Default.Search, "جاري البحث")
+            Triple(MaterialTheme.colorScheme.primary, Icons.Default.Search, stringResource(R.string.status_scanning))
         TransportState.ERROR ->
-            Triple(MaterialTheme.colorScheme.error, Icons.Default.Error, "خطأ")
+            Triple(MaterialTheme.colorScheme.error, Icons.Default.Error, stringResource(R.string.cn_23))
         TransportState.DISCONNECTED ->
-            Triple(MaterialTheme.colorScheme.onSurfaceVariant, Icons.Default.Error, "غير متصل")
+            Triple(MaterialTheme.colorScheme.onSurfaceVariant, Icons.Default.Error, stringResource(R.string.status_disconnected))
     }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         if (state == TransportState.SCANNING || state == TransportState.CONNECTING) {
@@ -435,7 +437,7 @@ private fun DeviceRow(target: TransportTarget, connected: Boolean, onConnect: ()
             if (connected) {
                 Icon(Icons.Default.CheckCircle, null, tint = MaterialTheme.colorScheme.secondary)
             } else {
-                TextButton(onClick = onConnect) { Text("اتصال") }
+                TextButton(onClick = onConnect) { Text(stringResource(R.string.btn_connect)) }
             }
         }
     }
@@ -447,9 +449,9 @@ private fun PairingCodeDialog(onConfirm: (String) -> Unit, onCancel: () -> Unit)
     androidx.compose.ui.window.Dialog(onDismissRequest = onCancel) {
         GlassPanel {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("رمز الاقتران", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                Text(stringResource(R.string.cn_26), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
                 Text(
-                    "أدخل الرمز الستّي (hex) الظاهر على شاشة التلفاز",
+                    stringResource(R.string.cn_27),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -457,15 +459,15 @@ private fun PairingCodeDialog(onConfirm: (String) -> Unit, onCancel: () -> Unit)
                     value = code,
                     onValueChange = { if (it.length <= 6) code = it.uppercase() },
                     singleLine = true,
-                    label = { Text("مثال: 3F4D12") },
+                    label = { Text(stringResource(R.string.cn_28)) },
                     modifier = Modifier.fillMaxWidth()
                 )
                 Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
-                    TextButton(onClick = onCancel) { Text("إلغاء") }
+                    TextButton(onClick = onCancel) { Text(stringResource(R.string.cn_29)) }
                     Button(
                         onClick = { if (code.length == 6) onConfirm(code) },
                         enabled = code.length == 6
-                    ) { Text("اتصال") }
+                    ) { Text(stringResource(R.string.btn_connect)) }
                 }
             }
         }

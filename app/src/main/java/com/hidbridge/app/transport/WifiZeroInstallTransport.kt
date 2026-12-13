@@ -13,6 +13,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import com.hidbridge.app.R
 
 /**
  * Wi-Fi **zero-install** transport with two personalities:
@@ -80,7 +81,7 @@ class WifiZeroInstallTransport(
 
     private val _state = MutableStateFlow(TransportState.DISCONNECTED)
     private val _currentTarget = MutableStateFlow<TransportTarget?>(null)
-    private val _statusMessage = MutableStateFlow("غير متصل")
+    private val _statusMessage = MutableStateFlow(context.getString(R.string.status_disconnected))
 
     override val state: StateFlow<TransportState> = _state
     override val currentTarget: StateFlow<TransportTarget?> = _currentTarget
@@ -108,7 +109,7 @@ class WifiZeroInstallTransport(
                 if (s == AndroidTvRemoteClient.SessionState.DISCONNECTED ||
                     s == AndroidTvRemoteClient.SessionState.ERROR
                 ) {
-                    _statusMessage.value = "انقطع الاتصال بالتلفاز — إعادة المحاولة…"
+                    _statusMessage.value = context.getString(R.string.wf_02)
                     _state.value = TransportState.DISCONNECTED
                 }
             }
@@ -121,7 +122,7 @@ class WifiZeroInstallTransport(
 
     override suspend fun discover() {
         _state.value = TransportState.SCANNING
-        _statusMessage.value = "جاري البحث عن أجهزة التلفاز…"
+        _statusMessage.value = context.getString(R.string.wf_03)
         discovery.start()
     }
 
@@ -129,7 +130,7 @@ class WifiZeroInstallTransport(
         _currentTarget.value = target
         val host = target.host ?: run {
             _state.value = TransportState.ERROR
-            _statusMessage.value = "عنوان الشبكة مفقود"
+            _statusMessage.value = context.getString(R.string.wf_04)
             return
         }
 
@@ -140,9 +141,9 @@ class WifiZeroInstallTransport(
             val ports = discovery.portsFor(target.port ?: AndroidTvRemoteClient.DEFAULT_COMMAND_PORT)
             _state.value = TransportState.CONNECTING
             _statusMessage.value = if (tvClient.isPaired(host)) {
-                "جاري الاتصال بـ ${target.name}…"
+                context.getString(R.string.wf_05, target.name)
             } else {
-                "جاري الاقتران بـ ${target.name}…"
+                context.getString(R.string.wf_06, target.name)
             }
 
             if (!tvClient.isPaired(host)) {
@@ -168,11 +169,11 @@ class WifiZeroInstallTransport(
             try {
                 bridge.start()
                 _state.value = TransportState.CONNECTED
-                _statusMessage.value = "الجسر يعمل — افتح ${bridge.url} على اللابتوب"
+                _statusMessage.value = context.getString(R.string.wf_07, bridge.url)
             } catch (e: Exception) {
                 Log.e(TAG, "bridge start failed", e)
                 _state.value = TransportState.ERROR
-                _statusMessage.value = "تعذّر تشغيل الجسر: ${e.message}"
+                _statusMessage.value = context.getString(R.string.wf_08, e.message)
             }
         }
     }
@@ -186,11 +187,11 @@ class WifiZeroInstallTransport(
         when (mode) {
             Mode.TV -> {
                 tvClient.close()
-                _statusMessage.value = "تم قطع الاتصال"
+                _statusMessage.value = context.getString(R.string.wf_09)
             }
             Mode.BRIDGE -> {
                 bridge.stop()
-                _statusMessage.value = "تم إيقاف الجسر"
+                _statusMessage.value = context.getString(R.string.wf_10)
             }
         }
         _state.value = TransportState.DISCONNECTED

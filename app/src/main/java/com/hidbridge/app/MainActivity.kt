@@ -1,6 +1,7 @@
 package com.hidbridge.app
 
 import android.Manifest
+import android.content.Context
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -19,6 +20,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.Mouse
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SettingsRemote
 import androidx.compose.material.icons.filled.TextSnippet
 import androidx.compose.material3.AlertDialog
@@ -47,13 +49,35 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.hidbridge.app.ui.screens.ConnectionHubScreen
 import com.hidbridge.app.ui.screens.KeyboardScreen
+import com.hidbridge.app.ui.screens.SettingsScreen
 import com.hidbridge.app.ui.screens.SnippetsScreen
 import com.hidbridge.app.ui.screens.TouchpadScreen
 import com.hidbridge.app.ui.screens.TvRemoteScreen
 import com.hidbridge.app.ui.theme.HidBridgeContent
 import com.hidbridge.app.ui.theme.backgroundBrush
+import androidx.compose.ui.res.stringResource
 
 class MainActivity : ComponentActivity() {
+
+    /**
+     * In-app language override (Settings → Language). The default keeps the
+     * phone's own locale, so the app is Arabic on an Arabic phone and
+     * English on an English one — automatically.
+     */
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(localizedBase(newBase))
+    }
+
+    private fun localizedBase(base: Context): Context {
+        val lang = getSharedPreferences("hidbridge_settings", Context.MODE_PRIVATE)
+            .getString("app_lang", "") ?: ""
+        if (lang.isEmpty()) return base
+        val locale = java.util.Locale(lang)
+        val config = android.content.res.Configuration(base.resources.configuration)
+        config.setLocale(locale)
+        config.setLayoutDirection(locale)
+        return base.createConfigurationContext(config)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -86,17 +110,18 @@ class MainActivity : ComponentActivity() {
 }
 
 private data class Destination(
-    val label: String,
+    @androidx.annotation.StringRes val labelRes: Int,
     val icon: ImageVector,
     val content: @Composable (MainViewModel) -> Unit
 )
 
 private val destinations = listOf(
-    Destination("الاتصال", Icons.Default.Bluetooth) { vm -> ConnectionHubScreen(vm) },
-    Destination("الكيبورد", Icons.Default.Keyboard) { vm -> KeyboardScreen(vm) },
-    Destination("اللمس", Icons.Default.Mouse) { vm -> TouchpadScreen(vm) },
-    Destination("الريموت", Icons.Default.SettingsRemote) { vm -> TvRemoteScreen(vm) },
-    Destination("الاختصارات", Icons.Default.TextSnippet) { vm -> SnippetsScreen(vm) }
+    Destination(R.string.nav_connection, Icons.Default.Bluetooth) { vm -> ConnectionHubScreen(vm) },
+    Destination(R.string.nav_keyboard, Icons.Default.Keyboard) { vm -> KeyboardScreen(vm) },
+    Destination(R.string.nav_touchpad, Icons.Default.Mouse) { vm -> TouchpadScreen(vm) },
+    Destination(R.string.nav_remote, Icons.Default.SettingsRemote) { vm -> TvRemoteScreen(vm) },
+    Destination(R.string.nav_snippets, Icons.Default.TextSnippet) { vm -> SnippetsScreen(vm) },
+    Destination(R.string.nav_settings, Icons.Default.Settings) { vm -> SettingsScreen(vm) }
 )
 
 @Composable
@@ -128,22 +153,22 @@ private fun AppRoot(vm: MainViewModel) {
     update.available?.let { info ->
         AlertDialog(
             onDismissRequest = { vm.dismissUpdate() },
-            title = { Text("يتوفر تحديث جديد — ${info.version}") },
+            title = { Text(stringResource(R.string.ma_06, info.version)) },
             text = {
                 Column {
                     Text(
-                        "نزّله وثبّته مباشرة من هنا. نفس التوقيع تماماً، " +
-                            "التثبيت يتم فوق النسخة الحالية بدون فقدان بياناتك."
+                        stringResource(R.string.ma_07) +
+                            stringResource(R.string.ma_08)
                     )
                     Text(
-                        "قد يطلب النظام أولاً السماح بتثبيت التطبيقات من هذا " +
-                            "التطبيق — اسمح ثم يُتابَع التثبيت تلقائياً.",
+                        stringResource(R.string.ma_09) +
+                            stringResource(R.string.ma_10),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     update.downloading?.let { pct ->
                         Text(
-                            "جاري التحميل… $pct%",
+                            stringResource(R.string.ma_11, pct),
                             color = MaterialTheme.colorScheme.primary,
                             style = MaterialTheme.typography.bodyMedium
                         )
@@ -158,15 +183,15 @@ private fun AppRoot(vm: MainViewModel) {
                     onClick = { vm.downloadUpdate() },
                     enabled = update.downloading == null
                 ) {
-                    Text(if (update.downloading != null) "جاري التحميل…" else "تحديث الآن")
+                    Text(if (update.downloading != null) stringResource(R.string.update_downloading) else stringResource(R.string.update_now))
                 }
             },
             dismissButton = {
                 Row {
                     TextButton(onClick = { vm.openUpdateInBrowser() }) {
-                        Text("تنزيل من المتصفح")
+                        Text(stringResource(R.string.ma_14))
                     }
-                    TextButton(onClick = { vm.dismissUpdate() }) { Text("لاحقاً") }
+                    TextButton(onClick = { vm.dismissUpdate() }) { Text(stringResource(R.string.update_later)) }
                 }
             }
         )
@@ -189,9 +214,13 @@ private fun AppRoot(vm: MainViewModel) {
                             selected = selected == index,
                             onClick = { selected = index },
                             icon = {
-                                Icon(dest.icon, contentDescription = dest.label, modifier = Modifier.size(22.dp))
+                                Icon(
+                                    dest.icon,
+                                    contentDescription = stringResource(dest.labelRes),
+                                    modifier = Modifier.size(22.dp)
+                                )
                             },
-                            label = { Text(dest.label) }
+                            label = { Text(stringResource(dest.labelRes)) }
                         )
                     }
                 }

@@ -26,6 +26,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.Executor
 import kotlin.coroutines.resume
+import com.hidbridge.app.R
 
 /**
  * Bluetooth HID (peripheral) transport — the **zero-install** primary mode.
@@ -56,7 +57,7 @@ class BluetoothHidTransport(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val _state = MutableStateFlow(TransportState.DISCONNECTED)
     private val _currentTarget = MutableStateFlow<TransportTarget?>(null)
-    private val _statusMessage = MutableStateFlow("غير متصل")
+    private val _statusMessage = MutableStateFlow(context.getString(R.string.status_disconnected))
     private val _discoveredDevices = MutableStateFlow<List<TransportTarget>>(emptyList())
     private val _bondedDevices = MutableStateFlow<List<TransportTarget>>(emptyList())
     private val _isRegistered = MutableStateFlow(false)
@@ -88,11 +89,11 @@ class BluetoothHidTransport(
     /** Acquires the HID-device profile proxy. Call once from the UI. */
     suspend fun ensureProfile(): Boolean {
         val ad = adapter ?: run {
-            _statusMessage.value = "البلوتوث غير مدعوم على هذا الجهاز"
+            _statusMessage.value = context.getString(R.string.bt_02)
             return false
         }
         if (!ad.isEnabled) {
-            _statusMessage.value = "البلوتوث مطفأ — فعّله أولاً"
+            _statusMessage.value = context.getString(R.string.bt_03)
             return false
         }
         if (hidDevice != null) return true
@@ -123,7 +124,7 @@ class BluetoothHidTransport(
             }
         }
         if (bound == null) {
-            _statusMessage.value = "خدمة البلوتوث تستجيب ببطء — أعد المحاولة"
+            _statusMessage.value = context.getString(R.string.bt_04)
             return false
         }
         return bound
@@ -162,21 +163,24 @@ class BluetoothHidTransport(
                         _state.value = TransportState.CONNECTED
                         _currentTarget.value = TransportTarget(
                             id = device?.address ?: "host",
-                            name = device?.name ?: "جهاز موصول",
+                            name = device?.name ?: context.getString(R.string.bt_05),
                             kind = guessKind(device?.name),
                             address = device?.address
                         )
-                        _statusMessage.value = "متصل بـ ${device?.name ?: "الجهاز"}"
+                        _statusMessage.value = context.getString(
+                            R.string.bt_06,
+                            device?.name ?: context.getString(R.string.bt_device)
+                        )
                     }
                     BluetoothProfile.STATE_CONNECTING -> {
                         _state.value = TransportState.CONNECTING
-                        _statusMessage.value = "جاري الاتصال…"
+                        _statusMessage.value = context.getString(R.string.bt_07)
                     }
                     else -> {
                         hostDevice = null
                         if (_state.value == TransportState.CONNECTED) {
                             _state.value = TransportState.DISCONNECTED
-                            _statusMessage.value = "انقطع الاتصال"
+                            _statusMessage.value = context.getString(R.string.bt_08)
                         }
                     }
                 }
@@ -213,7 +217,7 @@ class BluetoothHidTransport(
                 Log.d(TAG, "virtual cable unplug from ${device?.name}")
                 hostDevice = null
                 _state.value = TransportState.DISCONNECTED
-                _statusMessage.value = "تم فصل الجهاز"
+                _statusMessage.value = context.getString(R.string.bt_09)
             }
         }
 
@@ -221,14 +225,14 @@ class BluetoothHidTransport(
             hid.registerApp(sdp, null, null, mainExecutor, callback)
         } catch (e: SecurityException) {
             Log.e(TAG, "registerApp denied — missing BLUETOOTH_CONNECT?", e)
-            _statusMessage.value = "أذونات البلوتوث مفقودة"
+            _statusMessage.value = context.getString(R.string.bt_10)
             false
         }
         if (result) {
             _isRegistered.value = true
-            _statusMessage.value = "جاهز للاتصال — فعّل وضع الاقتران"
+            _statusMessage.value = context.getString(R.string.bt_11)
         } else {
-            _statusMessage.value = "فشل تسجيل جهاز HID (سجّل تطبيق HID آخر أولاً؟)"
+            _statusMessage.value = context.getString(R.string.bt_12)
         }
         return result
     }
@@ -241,7 +245,7 @@ class BluetoothHidTransport(
     override suspend fun discover() {
         val ad = adapter ?: return
         if (!ad.isEnabled) {
-            _statusMessage.value = "البلوتوث مطفأ"
+            _statusMessage.value = context.getString(R.string.bt_13)
             return
         }
         ensureProfile()
@@ -250,7 +254,7 @@ class BluetoothHidTransport(
         refreshBonded()
 
         _state.value = TransportState.SCANNING
-        _statusMessage.value = "جاري البحث…"
+        _statusMessage.value = context.getString(R.string.bt_14)
         _discoveredDevices.value = emptyList()
 
         // Re-trigger discovery if one is already running.
@@ -259,7 +263,7 @@ class BluetoothHidTransport(
             ad.startDiscovery()
         } catch (e: SecurityException) {
             _state.value = TransportState.DISCONNECTED
-            _statusMessage.value = "أذونات البحث مفقودة (BLUETOOTH_SCAN)"
+            _statusMessage.value = context.getString(R.string.bt_15)
             Log.w(TAG, "startDiscovery failed", e)
         }
     }
@@ -295,8 +299,8 @@ class BluetoothHidTransport(
                         _state.value = if (hidDevice?.getConnectedDevices()?.isNotEmpty() == true)
                             TransportState.CONNECTED else TransportState.DISCONNECTED
                         _statusMessage.value =
-                            if (_discoveredDevices.value.isEmpty()) "لم يُعثر على أجهزة"
-                            else "اكتمل البحث — ${_discoveredDevices.value.size} جهاز"
+                            if (_discoveredDevices.value.isEmpty()) context.getString(R.string.bt_16)
+                            else context.getString(R.string.bt_17, _discoveredDevices.value.size)
                     }
                 }
                 BluetoothDevice.ACTION_BOND_STATE_CHANGED -> {
@@ -332,9 +336,9 @@ class BluetoothHidTransport(
     @SuppressLint("MissingPermission")
     private fun toTarget(device: BluetoothDevice): TransportTarget {
         val name = try {
-            device.name ?: "جهاز بلوتوث"
+            device.name ?: context.getString(R.string.bt_18)
         } catch (e: SecurityException) {
-            "جهاز بلوتوث"
+            context.getString(R.string.bt_19)
         }
         return TransportTarget(
             id = device.address,
@@ -362,17 +366,17 @@ class BluetoothHidTransport(
         registerReceiver()
 
         val hid = hidDevice ?: run {
-            _statusMessage.value = "خدمة HID غير متاحة"
+            _statusMessage.value = context.getString(R.string.bt_20)
             _state.value = TransportState.ERROR
             return
         }
         val address = target.address ?: run {
-            _statusMessage.value = "عنوان الجهاز مفقود"
+            _statusMessage.value = context.getString(R.string.bt_21)
             return
         }
 
         _state.value = TransportState.CONNECTING
-        _statusMessage.value = "جاري الاتصال بـ ${target.name}…"
+        _statusMessage.value = context.getString(R.string.bt_22, target.name)
         _currentTarget.value = target
 
         try {
@@ -384,7 +388,7 @@ class BluetoothHidTransport(
             ad.getRemoteDevice(address)
         } catch (e: IllegalArgumentException) {
             _state.value = TransportState.ERROR
-            _statusMessage.value = "عنوان MAC غير صالح"
+            _statusMessage.value = context.getString(R.string.bt_23)
             return
         }
 
@@ -404,7 +408,7 @@ class BluetoothHidTransport(
             }
             if (bonded != true) {
                 _state.value = TransportState.DISCONNECTED
-                _statusMessage.value = "لم يكتمل الاقتران — تأكد من قبول الاقتران على الجهاز"
+                _statusMessage.value = context.getString(R.string.bt_24)
                 return
             }
         }
@@ -416,7 +420,7 @@ class BluetoothHidTransport(
             false
         }
         if (!ok) {
-            _statusMessage.value = "تعذّر بدء الاتصال — الجهاز قد يكون خارج النطاق"
+            _statusMessage.value = context.getString(R.string.bt_25)
         }
     }
 
@@ -429,7 +433,7 @@ class BluetoothHidTransport(
             Log.w(TAG, "disconnect failed", e)
         }
         _state.value = TransportState.DISCONNECTED
-        _statusMessage.value = "تم قطع الاتصال"
+        _statusMessage.value = context.getString(R.string.bt_26)
     }
 
     /** Makes the phone visible to hosts for [DISCOVERABLE_SECONDS] seconds. */

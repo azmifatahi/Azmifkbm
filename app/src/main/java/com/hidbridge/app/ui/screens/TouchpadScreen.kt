@@ -44,6 +44,8 @@ import com.hidbridge.app.transport.TransportState
 import com.hidbridge.app.ui.GlassPanel
 import kotlin.math.abs
 import kotlin.math.max
+import androidx.compose.ui.res.stringResource
+import com.hidbridge.app.R
 
 /**
  * Large touchpad surface:
@@ -75,10 +77,10 @@ fun TouchpadScreen(vm: MainViewModel) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.Mouse, null, tint = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.width(8.dp))
-                    Text("لوحة اللمس", fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.tp_01), fontWeight = FontWeight.Bold)
                 }
                 Text(
-                    if (connected) "متصل ✓" else "غير متصل",
+                    if (connected) stringResource(R.string.tp_02) else stringResource(R.string.status_disconnected),
                     style = MaterialTheme.typography.labelMedium,
                     color = if (connected) MaterialTheme.colorScheme.secondary
                     else MaterialTheme.colorScheme.error
@@ -197,7 +199,7 @@ fun TouchpadScreen(vm: MainViewModel) {
                 )
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "اسحب بإصبع واحد = تحريك\nإصبعان نقرة = يمين • إصبعان سحب = تمرير",
+                    stringResource(R.string.tp_04),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -211,7 +213,7 @@ fun TouchpadScreen(vm: MainViewModel) {
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text("سرعة الماوس", style = MaterialTheme.typography.labelMedium)
+                    Text(stringResource(R.string.touch_speed), style = MaterialTheme.typography.labelMedium)
                     Text(
                         "${sensitivity.format(1)}×",
                         style = MaterialTheme.typography.labelMedium,
@@ -232,7 +234,7 @@ fun TouchpadScreen(vm: MainViewModel) {
             modifier = Modifier.fillMaxWidth()
         ) {
             ClickButton(
-                label = "نقر يسار",
+                label = stringResource(R.string.touch_left),
                 modifier = Modifier.weight(1f),
                 enabled = connected,
                 onClick = {
@@ -243,7 +245,7 @@ fun TouchpadScreen(vm: MainViewModel) {
                 }
             )
             ClickButton(
-                label = "نقر يمين",
+                label = stringResource(R.string.touch_right),
                 modifier = Modifier.weight(1f),
                 enabled = connected,
                 onClick = {
