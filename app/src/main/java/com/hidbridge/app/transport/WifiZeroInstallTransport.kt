@@ -10,7 +10,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import com.hidbridge.app.R
@@ -39,6 +42,8 @@ class WifiZeroInstallTransport(
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val connectMutex = Mutex()
+    private var discoveryJob: kotlinx.coroutines.Job? = null
 
     // TV-mode pointer: coalesce D-pad taps so gesture floods don't queue up
     // behind each other (every tap used to be one socket write per move event).
@@ -121,12 +126,33 @@ class WifiZeroInstallTransport(
     // ------------------------------------------------------------------
 
     override suspend fun discover() {
-        _state.value = TransportState.SCANNING
-        _statusMessage.value = context.getString(R.string.wf_03)
+        discoveryJob?.cancel()
+        if (_state.value != TransportState.CONNECTED) {
+            _state.value = TransportState.SCANNING
+            _statusMessage.value = context.getString(R.string.wf_03)
+        }
         discovery.start()
+        discoveryJob = scope.launch {
+            delay(20_000)
+            if (discovery.isDiscovering.value) stopDiscovery()
+        }
     }
 
-    override suspend fun connect(target: TransportTarget) {
+    fun stopDiscovery() {
+        discoveryJob?.cancel()
+        discoveryJob = null
+        discovery.stop()
+        if (_state.value == TransportState.SCANNING) {
+            _state.value = TransportState.DISCONNECTED
+            _statusMessage.value = context.getString(R.string.cn_19)
+        }
+    }
+
+    override suspend fun connect(target: TransportTarget) = connectMutex.withLock {
+        connectInternal(target)
+    }
+
+    private suspend fun connectInternal(target: TransportTarget) {
         _currentTarget.value = target
         val host = target.host ?: run {
             _state.value = TransportState.ERROR
@@ -134,9 +160,11 @@ class WifiZeroInstallTransport(
             return
         }
 
-        if (target.kind == DeviceKind.TV || mode == Mode.TV && target.kind != DeviceKind.LAPTOP) {
+        if (target.host != "local" && target.kind != DeviceKind.LAPTOP) {
             mode = Mode.TV
-            discovery.stop()
+            _state.value = TransportState.CONNECTING
+            if (bridge.isRunning.value) bridge.stop()
+            stopDiscovery()
 
             val advertised = target.port?.takeIf { it in 1..65535 }
                 ?: AndroidTvRemoteClient.DEFAULT_COMMAND_PORT
@@ -158,7 +186,7 @@ class WifiZeroInstallTransport(
                     AndroidTvRemoteClient.DEFAULT_PAIR_PORT,
                     advertised,
                     AndroidTvRemoteClient.DEFAULT_COMMAND_PORT
-                ).distinct()
+                ).distinct().filter { it in 1..65535 }
                 for (p in pairPorts) {
                     if (tvClient.pair(host, p)) return true
                     if (tvClient.reachedCodePrompt) return false
@@ -179,7 +207,7 @@ class WifiZeroInstallTransport(
                 ports.second,
                 advertised,
                 AndroidTvRemoteClient.DEFAULT_COMMAND_PORT
-            ).distinct().filter { it != AndroidTvRemoteClient.DEFAULT_PAIR_PORT }
+            ).distinct().filter { it in 1..65535 && it != AndroidTvRemoteClient.DEFAULT_PAIR_PORT }
             var ok = false
             for (p in cmdPorts) {
                 ok = tvClient.connectRemote(host, p)
@@ -206,6 +234,9 @@ class WifiZeroInstallTransport(
         } else {
             // Laptop → local browser bridge (zero-install)
             mode = Mode.BRIDGE
+            _state.value = TransportState.CONNECTING
+            tvClient.close()
+            stopDiscovery()
             try {
                 bridge.start()
                 _state.value = TransportState.CONNECTED
@@ -224,22 +255,18 @@ class WifiZeroInstallTransport(
     fun cancelPairing() = tvClient.cancelPairing()
 
     override fun disconnect() {
-        when (mode) {
-            Mode.TV -> {
-                tvClient.close()
-                _statusMessage.value = context.getString(R.string.wf_09)
-            }
-            Mode.BRIDGE -> {
-                bridge.stop()
-                _statusMessage.value = context.getString(R.string.wf_10)
-            }
-        }
+        val wasBridge = mode == Mode.BRIDGE
+        tvClient.close()
+        bridge.stop()
+        stopDiscovery()
+        _currentTarget.value = null
+        _statusMessage.value = context.getString(if (wasBridge) R.string.wf_10 else R.string.wf_09)
         _state.value = TransportState.DISCONNECTED
     }
 
     override fun release() {
         disconnect()
-        discovery.stop()
+        stopDiscovery()
         tvClient.release()
         bridge.release()
         scope.cancel()

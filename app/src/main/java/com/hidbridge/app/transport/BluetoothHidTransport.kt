@@ -16,13 +16,18 @@ import android.util.Log
 import com.hidbridge.app.hid.HidDescriptor
 import com.hidbridge.app.hid.HidKeymapTranslator
 import com.hidbridge.app.hid.KeystrokeQueue
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.Executor
 import kotlin.coroutines.resume
@@ -81,140 +86,133 @@ class BluetoothHidTransport(
     private val mainExecutor: Executor = context.mainExecutor
     private val queue = KeystrokeQueue(interKeyDelayMs)
     private var receiverRegistered = false
+    private val profileMutex = Mutex()
+    private val registrationMutex = Mutex()
+    private val connectMutex = Mutex()
+    private var registrationRequested = false
+    private var registrationResult: CompletableDeferred<Boolean>? = null
+    private var profileGeneration = 0
+    @Volatile private var acceptingIncoming = false
+    private var pendingBondAddress: String? = null
 
     // ---------------------------------------------------------------------
     // Profile proxy + registration
     // ---------------------------------------------------------------------
 
-    /** Acquires the HID-device profile proxy. Call once from the UI. */
-    suspend fun ensureProfile(): Boolean {
+    /** Acquires the HID-device profile proxy once, even if UI and restore race. */
+    suspend fun ensureProfile(): Boolean = profileMutex.withLock {
         val ad = adapter ?: run {
             _statusMessage.value = context.getString(R.string.bt_02)
-            return false
+            return@withLock false
         }
-        if (!ad.isEnabled) {
+        val enabled = try { ad.isEnabled } catch (_: SecurityException) {
+            _statusMessage.value = context.getString(R.string.bt_10)
+            return@withLock false
+        }
+        if (!enabled) {
             _statusMessage.value = context.getString(R.string.bt_03)
-            return false
+            return@withLock false
         }
-        if (hidDevice != null) return true
+        if (hidDevice != null) return@withLock true
 
-        // getProfileProxy can silently hang on some ROMs (this used to freeze
-        // discovery behind an unbounded suspend). Give it8 seconds, then fail.
+        val generation = ++profileGeneration
         val bound = withTimeoutOrNull(8_000) {
             suspendCancellableCoroutine { cont ->
                 val listener = object : BluetoothProfile.ServiceListener {
                     override fun onServiceConnected(profile: Int, proxy: BluetoothProfile?) {
+                        if (generation != profileGeneration) return
                         if (profile == BluetoothProfile.HID_DEVICE && proxy is BluetoothHidDevice) {
                             hidDevice = proxy
                             if (cont.isActive) cont.resume(true)
-                        } else if (cont.isActive) {
-                            cont.resume(false)
-                        }
+                        } else if (cont.isActive) cont.resume(false)
                     }
 
                     override fun onServiceDisconnected(profile: Int) {
-                        if (profile == BluetoothProfile.HID_DEVICE) {
-                            hidDevice = null
-                            _isRegistered.value = false
-                        }
+                        if (generation != profileGeneration || profile != BluetoothProfile.HID_DEVICE) return
+                        hidDevice = null
+                        hostDevice = null
+                        registrationRequested = false
+                        registrationResult?.complete(false)
+                        _isRegistered.value = false
+                        _state.value = TransportState.DISCONNECTED
+                        _statusMessage.value = context.getString(R.string.bt_08)
                     }
                 }
-                val ok = ad.getProfileProxy(context, listener, BluetoothProfile.HID_DEVICE)
-                if (!ok && cont.isActive) cont.resume(false)
+                try {
+                    val ok = ad.getProfileProxy(context, listener, BluetoothProfile.HID_DEVICE)
+                    if (!ok && cont.isActive) cont.resume(false)
+                } catch (e: SecurityException) {
+                    _statusMessage.value = context.getString(R.string.bt_10)
+                    if (cont.isActive) cont.resume(false)
+                }
             }
         }
-        if (bound == null) {
-            _statusMessage.value = context.getString(R.string.bt_04)
-            return false
-        }
-        return bound
+        if (bound == null) _statusMessage.value = context.getString(R.string.bt_04)
+        bound == true
     }
 
-    /**
-     * Registers the composite SDP record so hosts see us as a keyboard+mouse
-     * (and remote). Idempotent.
-     */
-    suspend fun registerApp(): Boolean {
-        val hid = hidDevice ?: ensureProfile().let { hidDevice } ?: return false
-        if (_isRegistered.value) return true
+    /** Registers the composite SDP record so hosts see a keyboard, mouse and remote. */
+    suspend fun registerApp(): Boolean = registrationMutex.withLock {
+        val hid = hidDevice ?: if (ensureProfile()) hidDevice else null
+        if (hid == null) return@withLock false
+        if (_isRegistered.value) return@withLock true
+        if (registrationRequested) {
+            val existing = registrationResult
+            return@withLock if (existing == null) true else withTimeoutOrNull(3_000) { existing.await() } ?: true
+        }
 
-        // Android 10+ (API 29) signature: 5 params — no country code.
         val sdp = BluetoothHidDeviceAppSdpSettings(
-            SDP_NAME,
-            SDP_DESCRIPTION,
-            SDP_PROVIDER,
-            BluetoothHidDevice.SUBCLASS1_COMBO, // keyboard + mouse
-            HidDescriptor.DESCRIPTOR
+            SDP_NAME, SDP_DESCRIPTION, SDP_PROVIDER,
+            BluetoothHidDevice.SUBCLASS1_COMBO, HidDescriptor.DESCRIPTOR
         )
-
-        // Nested callback class: BluetoothHidDevice.Callback (API 29+).
-        // Every method has a default empty body — we override all of them.
+        val registration = CompletableDeferred<Boolean>()
+        registrationResult = registration
+        registrationRequested = true
         val callback = object : BluetoothHidDevice.Callback() {
             override fun onAppStatusChanged(pluggedDevice: BluetoothDevice?, registered: Boolean) {
+                if (registrationResult !== registration) return
                 _isRegistered.value = registered
+                if (!registered) registrationRequested = false
+                registration.complete(registered)
+                if (registered && pluggedDevice != null) adoptHost(pluggedDevice)
                 Log.d(TAG, "HID app registered=$registered device=$pluggedDevice")
             }
 
             override fun onConnectionStateChanged(device: BluetoothDevice?, state: Int) {
                 Log.d(TAG, "connection state=$state device=$device")
                 when (state) {
-                    BluetoothProfile.STATE_CONNECTED -> {
-                        hostDevice = device
-                        _state.value = TransportState.CONNECTED
-                        _currentTarget.value = TransportTarget(
-                            id = device?.address ?: "host",
-                            name = device?.name ?: context.getString(R.string.bt_05),
-                            kind = guessKind(device?.name),
-                            address = device?.address
-                        )
-                        _statusMessage.value = context.getString(
-                            R.string.bt_06,
-                            device?.name ?: context.getString(R.string.bt_device)
-                        )
-                    }
+                    BluetoothProfile.STATE_CONNECTED -> if (device != null) adoptHost(device)
                     BluetoothProfile.STATE_CONNECTING -> {
+                        if (!acceptingIncoming || !matchesHost(device)) return
                         _state.value = TransportState.CONNECTING
                         _statusMessage.value = context.getString(R.string.bt_07)
                     }
-                    else -> {
+                    BluetoothProfile.STATE_DISCONNECTED -> {
+                        if (!acceptingIncoming || !matchesHost(device)) return
                         hostDevice = null
-                        if (_state.value == TransportState.CONNECTED) {
-                            _state.value = TransportState.DISCONNECTED
-                            _statusMessage.value = context.getString(R.string.bt_08)
-                        }
+                        _state.value = TransportState.DISCONNECTED
+                        _statusMessage.value = context.getString(R.string.bt_08)
                     }
                 }
             }
 
             override fun onGetReport(device: BluetoothDevice?, type: Byte, id: Byte, bufferSize: Int) {
-                // Reply with an empty report so hosts that probe us don't hang.
-                val hid = hidDevice ?: return
+                val current = hidDevice ?: return
                 val payload = when (id.toInt() and 0xFF) {
                     HidDescriptor.REPORT_ID_KEYBOARD -> ByteArray(HidDescriptor.KEYBOARD_REPORT_SIZE)
                     HidDescriptor.REPORT_ID_MOUSE -> ByteArray(HidDescriptor.MOUSE_REPORT_SIZE)
                     else -> ByteArray(HidDescriptor.CONSUMER_REPORT_SIZE)
                 }
-                try {
-                    hid.replyReport(device ?: return, type, id, payload)
-                } catch (e: SecurityException) {
-                    Log.w(TAG, "replyReport denied", e)
-                }
+                try { current.replyReport(device ?: return, type, id, payload) }
+                catch (e: SecurityException) { Log.w(TAG, "replyReport denied", e) }
             }
 
-            override fun onSetReport(device: BluetoothDevice?, type: Byte, id: Byte, data: ByteArray?) {
-                // LED reports (caps-lock etc.) — nothing to act on.
-            }
-
-            override fun onSetProtocol(device: BluetoothDevice?, protocol: Byte) {
-                // Boot/report protocol negotiation — nothing to act on.
-            }
-
-            override fun onInterruptData(device: BluetoothDevice?, reportId: Byte, data: ByteArray?) {
-                // Output reports from the host (e.g. LED state) — ignored.
-            }
+            override fun onSetReport(device: BluetoothDevice?, type: Byte, id: Byte, data: ByteArray?) { }
+            override fun onSetProtocol(device: BluetoothDevice?, protocol: Byte) { }
+            override fun onInterruptData(device: BluetoothDevice?, reportId: Byte, data: ByteArray?) { }
 
             override fun onVirtualCableUnplug(device: BluetoothDevice?) {
-                Log.d(TAG, "virtual cable unplug from ${device?.name}")
+                if (!acceptingIncoming || !matchesHost(device)) return
                 hostDevice = null
                 _state.value = TransportState.DISCONNECTED
                 _statusMessage.value = context.getString(R.string.bt_09)
@@ -228,13 +226,44 @@ class BluetoothHidTransport(
             _statusMessage.value = context.getString(R.string.bt_10)
             false
         }
-        if (result) {
-            _isRegistered.value = true
-            _statusMessage.value = context.getString(R.string.bt_11)
-        } else {
+        if (!result) {
+            registrationRequested = false
+            registrationResult = null
+            _isRegistered.value = false
             _statusMessage.value = context.getString(R.string.bt_12)
+            return@withLock false
         }
-        return result
+        _statusMessage.value = context.getString(R.string.bt_11)
+        // The request was accepted. Some OEMs never send the registration
+        // callback; keep the old optimistic fallback after a bounded wait.
+        val confirmed = withTimeoutOrNull(3_000) { registration.await() }
+        if (confirmed == false) {
+            registrationRequested = false
+            _isRegistered.value = false
+            _statusMessage.value = context.getString(R.string.bt_12)
+            return@withLock false
+        }
+        _isRegistered.value = true
+        true
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun adoptHost(device: BluetoothDevice) {
+        if (!acceptingIncoming) {
+            try { hidDevice?.disconnect(device) } catch (_: SecurityException) { }
+            return
+        }
+        val target = toTarget(device)
+        hostDevice = device
+        _currentTarget.value = target
+        _state.value = TransportState.CONNECTED
+        _statusMessage.value = context.getString(R.string.bt_06, target.name)
+    }
+
+    private fun matchesHost(device: BluetoothDevice?): Boolean {
+        if (device == null) return true
+        val address = hostDevice?.let { safeAddress(it) } ?: _currentTarget.value?.address
+        return address == null || address == safeAddress(device)
     }
 
     // ---------------------------------------------------------------------
@@ -243,8 +272,13 @@ class BluetoothHidTransport(
 
     @SuppressLint("MissingPermission")
     override suspend fun discover() {
+        acceptingIncoming = true
         val ad = adapter ?: return
-        if (!ad.isEnabled) {
+        val enabled = try { ad.isEnabled } catch (_: SecurityException) {
+            _statusMessage.value = context.getString(R.string.bt_10)
+            return
+        }
+        if (!enabled) {
             _statusMessage.value = context.getString(R.string.bt_13)
             return
         }
@@ -253,8 +287,10 @@ class BluetoothHidTransport(
         registerReceiver()
         refreshBonded()
 
-        _state.value = TransportState.SCANNING
-        _statusMessage.value = context.getString(R.string.bt_14)
+        if (_state.value != TransportState.CONNECTED) {
+            _state.value = TransportState.SCANNING
+            _statusMessage.value = context.getString(R.string.bt_14)
+        }
         _discoveredDevices.value = emptyList()
 
         // Re-trigger discovery if one is already running.
@@ -265,6 +301,15 @@ class BluetoothHidTransport(
             _state.value = TransportState.DISCONNECTED
             _statusMessage.value = context.getString(R.string.bt_15)
             Log.w(TAG, "startDiscovery failed", e)
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    fun stopDiscovery() {
+        try { if (adapter?.isDiscovering == true) adapter?.cancelDiscovery() } catch (_: Exception) { }
+        if (_state.value == TransportState.SCANNING) {
+            _state.value = TransportState.DISCONNECTED
+            _statusMessage.value = context.getString(R.string.status_disconnected)
         }
     }
 
@@ -296,10 +341,9 @@ class BluetoothHidTransport(
                 }
                 BluetoothAdapter.ACTION_DISCOVERY_FINISHED -> {
                     if (_state.value == TransportState.SCANNING) {
-                        _state.value = if (hidDevice?.getConnectedDevices()?.isNotEmpty() == true)
-                            TransportState.CONNECTED else TransportState.DISCONNECTED
-                        _statusMessage.value =
-                            if (_discoveredDevices.value.isEmpty()) context.getString(R.string.bt_16)
+                        _state.value = if (hostDevice != null) TransportState.CONNECTED else TransportState.DISCONNECTED
+                        _statusMessage.value = if (hostDevice != null) context.getString(R.string.bt_06, _currentTarget.value?.name ?: context.getString(R.string.bt_device))
+                            else if (_discoveredDevices.value.isEmpty()) context.getString(R.string.bt_16)
                             else context.getString(R.string.bt_17, _discoveredDevices.value.size)
                     }
                 }
@@ -310,8 +354,24 @@ class BluetoothHidTransport(
                             intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
                         else @Suppress("DEPRECATION") intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
                     val bondState = intent.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, BluetoothDevice.BOND_NONE)
-                    if (bondState == BluetoothDevice.BOND_BONDED && device != null) {
-                        scope.launch { connect(toTarget(device)) }
+                    if (bondState == BluetoothDevice.BOND_BONDED && device?.let { safeAddress(it) } == pendingBondAddress) {
+                        pendingBondAddress = null
+                    }
+                }
+                BluetoothAdapter.ACTION_STATE_CHANGED -> {
+                    when (intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)) {
+                        BluetoothAdapter.STATE_OFF -> {
+                            hostDevice = null
+                            hidDevice = null
+                            profileGeneration++
+                            registrationRequested = false
+                            registrationResult?.complete(false)
+                            registrationResult = null
+                            _isRegistered.value = false
+                            _state.value = TransportState.DISCONNECTED
+                            _statusMessage.value = context.getString(R.string.bt_13)
+                        }
+                        BluetoothAdapter.STATE_ON -> refreshBonded()
                     }
                 }
             }
@@ -324,6 +384,7 @@ class BluetoothHidTransport(
             addAction(BluetoothDevice.ACTION_FOUND)
             addAction(BluetoothAdapter.ACTION_DISCOVERY_FINISHED)
             addAction(BluetoothDevice.ACTION_BOND_STATE_CHANGED)
+            addAction(BluetoothAdapter.ACTION_STATE_CHANGED)
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             context.registerReceiver(foundReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
@@ -335,18 +396,22 @@ class BluetoothHidTransport(
 
     @SuppressLint("MissingPermission")
     private fun toTarget(device: BluetoothDevice): TransportTarget {
+        val address = safeAddress(device)
         val name = try {
             device.name ?: context.getString(R.string.bt_18)
         } catch (e: SecurityException) {
             context.getString(R.string.bt_19)
         }
         return TransportTarget(
-            id = device.address,
+            id = address ?: "unknown",
             name = name,
             kind = guessKind(name),
-            address = device.address
+            address = address
         )
     }
+
+    @SuppressLint("MissingPermission")
+    private fun safeAddress(device: BluetoothDevice): String? = try { device.address } catch (_: SecurityException) { null }
 
     private fun guessKind(name: String?): DeviceKind {
         val n = name?.lowercase() ?: return DeviceKind.UNKNOWN
@@ -359,79 +424,105 @@ class BluetoothHidTransport(
     // ---------------------------------------------------------------------
 
     @SuppressLint("MissingPermission")
-    override suspend fun connect(target: TransportTarget) {
-        val ad = adapter ?: return
-        ensureProfile()
-        registerApp()
-        registerReceiver()
+    override suspend fun connect(target: TransportTarget) = connectMutex.withLock {
+        connectInternal(target)
+    }
 
+    @SuppressLint("MissingPermission")
+    private suspend fun connectInternal(target: TransportTarget) {
+        val ad = adapter ?: run {
+            _state.value = TransportState.ERROR
+            _statusMessage.value = context.getString(R.string.bt_02)
+            return
+        }
+        val address = target.address ?: run {
+            _state.value = TransportState.ERROR
+            _statusMessage.value = context.getString(R.string.bt_21)
+            return
+        }
+        acceptingIncoming = true
+        if (_state.value == TransportState.CONNECTED && _currentTarget.value?.address == address) return
+        if (_state.value == TransportState.CONNECTED) disconnect()
+        acceptingIncoming = true
+        if (!ensureProfile() || !registerApp()) {
+            _state.value = TransportState.ERROR
+            return
+        }
+        registerReceiver()
+        refreshBonded()
         val hid = hidDevice ?: run {
             _statusMessage.value = context.getString(R.string.bt_20)
             _state.value = TransportState.ERROR
             return
         }
-        val address = target.address ?: run {
-            _statusMessage.value = context.getString(R.string.bt_21)
-            return
-        }
-
         _state.value = TransportState.CONNECTING
         _statusMessage.value = context.getString(R.string.bt_22, target.name)
         _currentTarget.value = target
 
-        try {
-            if (ad.isDiscovering) ad.cancelDiscovery()
-        } catch (_: SecurityException) {
-        }
-
-        val device = try {
-            ad.getRemoteDevice(address)
-        } catch (e: IllegalArgumentException) {
+        try { if (ad.isDiscovering) ad.cancelDiscovery() } catch (_: SecurityException) { }
+        val device = try { ad.getRemoteDevice(address) } catch (e: IllegalArgumentException) {
             _state.value = TransportState.ERROR
             _statusMessage.value = context.getString(R.string.bt_23)
             return
+        } catch (e: SecurityException) {
+            _state.value = TransportState.ERROR
+            _statusMessage.value = context.getString(R.string.bt_10)
+            return
         }
 
-        // Start bonding if needed, then push the HID connection.
-        if (device.bondState != BluetoothDevice.BOND_BONDED) {
-            try {
-                device.createBond()
-            } catch (e: SecurityException) {
-                Log.w(TAG, "createBond denied", e)
-            }
-            // Wait up to 15 s for the bond to complete.
-            val bonded = withTimeoutOrNull(15_000) {
-                while (device.bondState != BluetoothDevice.BOND_BONDED) {
-                    kotlinx.coroutines.delay(250)
+        try {
+            if (device.bondState != BluetoothDevice.BOND_BONDED) {
+                pendingBondAddress = address
+                if (!device.createBond() && device.bondState == BluetoothDevice.BOND_NONE) {
+                    _state.value = TransportState.ERROR
+                    _statusMessage.value = context.getString(R.string.bt_25)
+                    return
                 }
-                true
+                val bonded = withTimeoutOrNull(15_000) {
+                    while (device.bondState != BluetoothDevice.BOND_BONDED) kotlinx.coroutines.delay(250)
+                    true
+                }
+                if (bonded != true) {
+                    _state.value = TransportState.DISCONNECTED
+                    _statusMessage.value = context.getString(R.string.bt_24)
+                    return
+                }
             }
-            if (bonded != true) {
-                _state.value = TransportState.DISCONNECTED
-                _statusMessage.value = context.getString(R.string.bt_24)
+            pendingBondAddress = null
+            if (hid.getConnectionState(device) == BluetoothProfile.STATE_CONNECTED) {
+                adoptHost(device)
                 return
             }
-        }
-
-        val ok = try {
-            hid.connect(device)
+            if (!hid.connect(device)) {
+                _state.value = TransportState.ERROR
+                _statusMessage.value = context.getString(R.string.bt_25)
+            }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: SecurityException) {
             Log.e(TAG, "connect denied", e)
-            false
-        }
-        if (!ok) {
+            _state.value = TransportState.ERROR
+            _statusMessage.value = context.getString(R.string.bt_10)
+        } catch (e: Exception) {
+            Log.w(TAG, "connect failed", e)
+            _state.value = TransportState.ERROR
             _statusMessage.value = context.getString(R.string.bt_25)
         }
     }
 
     @SuppressLint("MissingPermission")
     override fun disconnect() {
-        try {
-            val devices = hidDevice?.connectedDevices ?: emptyList()
-            devices.forEach { d -> try { hidDevice?.disconnect(d) } catch (_: SecurityException) {} }
-        } catch (e: Exception) {
-            Log.w(TAG, "disconnect failed", e)
+        acceptingIncoming = false
+        pendingBondAddress = null
+        stopDiscovery()
+        val devices = (listOfNotNull(hostDevice) + try {
+            hidDevice?.connectedDevices ?: emptyList()
+        } catch (_: Exception) { emptyList() }).distinctBy { safeAddress(it) }
+        for (device in devices) {
+            try { hidDevice?.disconnect(device) } catch (_: SecurityException) { }
         }
+        hostDevice = null
+        _currentTarget.value = null
         _state.value = TransportState.DISCONNECTED
         _statusMessage.value = context.getString(R.string.bt_26)
     }
@@ -606,5 +697,6 @@ class BluetoothHidTransport(
         }
         hidDevice = null
         hostDevice = null
+        scope.cancel()
     }
 }

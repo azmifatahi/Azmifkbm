@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -32,6 +34,7 @@ import com.hidbridge.app.BuildConfig
 import com.hidbridge.app.MainViewModel
 import com.hidbridge.app.R
 import com.hidbridge.app.ui.GlassPanel
+import com.hidbridge.app.ui.ScreenHeader
 
 /**
  * Settings: provider/about info + the in-app language switch
@@ -45,10 +48,19 @@ fun SettingsScreen(vm: MainViewModel) {
         context.getSharedPreferences("hidbridge_settings", Context.MODE_PRIVATE)
     }
     var lang by remember { mutableStateOf(prefs.getString("app_lang", "") ?: "") }
+    var theme by remember { mutableStateOf(prefs.getString("app_theme", "system") ?: "system") }
 
     fun applyLang(value: String) {
+        if (lang == value) return
         prefs.edit().putString("app_lang", value).apply()
         lang = value
+        (context as? Activity)?.recreate()
+    }
+
+    fun applyTheme(value: String) {
+        if (theme == value) return
+        prefs.edit().putString("app_theme", value).apply()
+        theme = value
         (context as? Activity)?.recreate()
     }
 
@@ -59,6 +71,8 @@ fun SettingsScreen(vm: MainViewModel) {
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        ScreenHeader(stringResource(R.string.nav_settings), stringResource(R.string.settings_subtitle), Icons.Default.Settings)
+
         // ---------------- about / provider ----------------
         GlassPanel {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -97,11 +111,22 @@ fun SettingsScreen(vm: MainViewModel) {
                         Text("GitHub")
                     }
                 }
+                TextButton(onClick = { vm.checkForUpdates() }) { Text(stringResource(R.string.settings_check_update)) }
                 Text(
                     stringResource(R.string.settings_github_note),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+            }
+        }
+
+        GlassPanel {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(stringResource(R.string.settings_theme), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                LangRow(stringResource(R.string.settings_theme_system), theme == "system") { applyTheme("system") }
+                LangRow(stringResource(R.string.settings_theme_light), theme == "light") { applyTheme("light") }
+                LangRow(stringResource(R.string.settings_theme_dark), theme == "dark") { applyTheme("dark") }
+                Text(stringResource(R.string.settings_theme_hint), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
 

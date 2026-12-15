@@ -22,6 +22,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.TextSnippet
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -44,6 +45,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.hidbridge.app.MainViewModel
 import com.hidbridge.app.data.SnippetEntity
 import com.hidbridge.app.ui.GlassPanel
+import com.hidbridge.app.ui.ScreenHeader
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -90,6 +92,8 @@ fun SnippetsScreen(vm: MainViewModel) {
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        ScreenHeader(stringResource(R.string.nav_snippets), stringResource(R.string.snippets_subtitle), Icons.Default.TextSnippet)
+
         GlassPanel(cornerRadius = 20.dp) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
@@ -211,14 +215,14 @@ private fun TriggerBadge(text: String) {
         modifier = Modifier
             .size(46.dp)
             .background(
-                MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                MaterialTheme.colorScheme.primaryContainer,
                 RoundedCornerShape(12.dp)
             ),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text,
-            color = MaterialTheme.colorScheme.primary,
+            color = MaterialTheme.colorScheme.onPrimaryContainer,
             fontWeight = FontWeight.ExtraBold,
             style = MaterialTheme.typography.titleMedium,
             maxLines = 1

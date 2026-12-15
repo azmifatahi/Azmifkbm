@@ -2,6 +2,7 @@ package com.hidbridge.app.wifi
 
 import android.content.Context
 import android.util.Log
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -61,12 +62,13 @@ class AndroidTvRemoteClient(
         const val FEATURE_VOLUME = 64
         const val FEATURE_APP_LINK = 512
 
-        /** What we advertise back: ping + keys + power + volume + app links. */
+        /** What we advertise back: ping, keys, IME, power, volume and app links. */
         private const val OUR_FEATURES =
-            FEATURE_PING or FEATURE_KEY or FEATURE_POWER or FEATURE_VOLUME or FEATURE_APP_LINK
+            FEATURE_PING or FEATURE_KEY or FEATURE_IME or FEATURE_POWER or FEATURE_VOLUME or FEATURE_APP_LINK
 
         private const val PAIRING_TIMEOUT_MS = 15_000L
         private const val READ_TIMEOUT_MS = 15_000L
+        private const val CONTROL_IDLE_TIMEOUT_MS = 35_000
 
         fun sha256Hex(data: ByteArray): String =
             MessageDigest.getInstance("SHA-256").digest(data)
@@ -146,7 +148,7 @@ class AndroidTvRemoteClient(
     var reachedCodePrompt: Boolean = false
         private set
 
-    private var certFailure = false
+    @Volatile private var certFailure = false
 
     /**
      * True (once) when the last [connectRemote] failure was a certificate /
@@ -162,12 +164,10 @@ class AndroidTvRemoteClient(
     private fun isCertFailure(e: Throwable): Boolean {
         var t: Throwable? = e
         while (t != null) {
-            if (t is javax.net.ssl.SSLHandshakeException ||
-                t is java.security.cert.CertificateException
-            ) return true
+            if (t is java.security.cert.CertificateException) return true
             val msg = t.message ?: ""
-            if (msg.contains("certificate", ignoreCase = true) ||
-                msg.contains("re-pair", ignoreCase = true)
+            if (t is javax.net.ssl.SSLHandshakeException &&
+                (msg.contains("certificate", ignoreCase = true) || msg.contains("re-pair", ignoreCase = true))
             ) return true
             t = t.cause
         }
@@ -183,10 +183,10 @@ class AndroidTvRemoteClient(
 
     private val identity: TvIdentity = TvIdentity.loadOrCreate(context)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private var socket: SSLSocket? = null
-    private var output: OutputStream? = null
-    private var readerJob: kotlinx.coroutines.Job? = null
-    private var pinDeferred: kotlinx.coroutines.CompletableDeferred<String>? = null
+    @Volatile private var socket: SSLSocket? = null
+    @Volatile private var output: OutputStream? = null
+    @Volatile private var readerJob: kotlinx.coroutines.Job? = null
+    @Volatile private var pinDeferred: kotlinx.coroutines.CompletableDeferred<String>? = null
 
     /**
      * Single consumer guarantees every frame hits the wire in order —
@@ -201,25 +201,15 @@ class AndroidTvRemoteClient(
                 try {
                     task()
                 } catch (e: Exception) {
+                    if (e is CancellationException) throw e
                     Log.w(TAG, "write failed: ${e.message}")
-                    // An IOException on the wire means the socket is gone.
-                    // Tear it down and flip to DISCONNECTED so the transport
-                    // (and the auto-reconnect) react instead of silently
-                    // swallowing every key press that follows.
-                    if (e is java.io.IOException) {
-                        closeSocketOnly()
-                        readerJob?.cancel()
-                        readerJob = null
-                        _state.value = SessionState.DISCONNECTED
-                        _status.value = context.getString(R.string.wc_01)
-                    }
                 }
             }
         }
     }
 
-    private var imeCounter = 0
-    private var imeFieldCounter = 0
+    @Volatile private var imeCounter = 0
+    @Volatile private var imeFieldCounter = 0
 
     /** host → SHA-256 fingerprint of the TV certificate seen at pairing. */
     private val pinned: MutableMap<String, String> = ConcurrentHashMap()
@@ -286,14 +276,22 @@ class AndroidTvRemoteClient(
         val ctx = SSLContext.getInstance("TLS").apply {
             init(keyManagers(), trustManagers(pinFingerprint), SecureRandom())
         }
-        val raw = Socket().apply {
-            connect(InetSocketAddress(host, port), 8_000)
-            tcpNoDelay = true
+        val raw = Socket()
+        var ssl: SSLSocket? = null
+        try {
+            raw.connect(InetSocketAddress(host, port), 8_000)
+            raw.tcpNoDelay = true
+            raw.keepAlive = true
+            ssl = ctx.socketFactory.createSocket(raw, host, port, true) as SSLSocket
+            ssl.useClientMode = true
+            ssl.soTimeout = 10_000
+            ssl.startHandshake()
+            return ssl
+        } catch (e: Exception) {
+            try { ssl?.close() } catch (_: Exception) { }
+            try { raw.close() } catch (_: Exception) { }
+            throw e
         }
-        val ssl = ctx.socketFactory.createSocket(raw, host, port, true) as SSLSocket
-        ssl.useClientMode = true
-        ssl.startHandshake()
-        return ssl
     }
 
     private fun peerFingerprint(ssl: SSLSocket): String? = try {
@@ -315,10 +313,10 @@ class AndroidTvRemoteClient(
      * @return true when the TV stored our certificate.
      */
     suspend fun pair(host: String, pairPort: Int = DEFAULT_PAIR_PORT): Boolean {
+        close()
         _state.value = SessionState.PAIRING
         _status.value = context.getString(R.string.wc_02)
         reachedCodePrompt = false
-        closeSocketOnly()
 
         var ssl: SSLSocket? = null
         return try {
@@ -439,6 +437,8 @@ class AndroidTvRemoteClient(
             _status.value = context.getString(R.string.wc_05)
             Log.i(TAG, "paired with $host")
             true
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.w(TAG, "pairing failed", e)
             _state.value = SessionState.ERROR
@@ -449,8 +449,7 @@ class AndroidTvRemoteClient(
             false
         } finally {
             pinDeferred = null
-            try { ssl?.close() } catch (_: Exception) {}
-            if (socket === ssl) socket = null
+            if (ssl != null && socket === ssl) closeSocketOnly() else try { ssl?.close() } catch (_: Exception) {}
         }
     }
 
@@ -493,19 +492,26 @@ class AndroidTvRemoteClient(
      */
     suspend fun connectRemote(host: String, commandPort: Int = DEFAULT_COMMAND_PORT): Boolean {
         close()
+        certFailure = false
         _state.value = SessionState.CONNECTING
         _status.value = context.getString(R.string.wc_08)
+        var ssl: SSLSocket? = null
         return try {
             val fp = pinned[host]
-            val ssl = withTimeout(10_000) { tlsConnect(host, commandPort, fp) }
-            socket = ssl
-            output = ssl.outputStream
+            ssl = withTimeout(10_000) { tlsConnect(host, commandPort, fp) }
+            val connected = ssl!!
+            socket = connected
+            connected.soTimeout = CONTROL_IDLE_TIMEOUT_MS
+            output = connected.outputStream
             imeCounter = 0
             imeFieldCounter = 0
-            startReader(ssl.inputStream)
             _state.value = SessionState.READY
             _status.value = context.getString(R.string.wc_09)
+            startReader(connected)
             true
+        } catch (e: CancellationException) {
+            if (ssl != null && socket === ssl) closeSocketOnly()
+            throw e
         } catch (e: Exception) {
             Log.w(TAG, "connectRemote failed", e)
             certFailure = isCertFailure(e)
@@ -515,18 +521,26 @@ class AndroidTvRemoteClient(
         }
     }
 
-    private fun startReader(input: InputStream) {
+    private fun startReader(ssl: SSLSocket) {
+        val input = ssl.inputStream
         readerJob = scope.launch {
             try {
                 while (true) {
                     val raw = readMessage(input) ?: break
                     handleRemoteMessage(raw)
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Log.d(TAG, "reader ended: ${e.message}")
             } finally {
-                _state.value = SessionState.DISCONNECTED
-                _status.value = context.getString(R.string.wc_01)
+                // An old reader can finish after a reconnect. It must never
+                // close or mark disconnected the new socket.
+                if (socket === ssl) {
+                    closeSocketOnly()
+                    _state.value = SessionState.DISCONNECTED
+                    _status.value = context.getString(R.string.wc_01)
+                }
             }
         }
     }
@@ -592,8 +606,8 @@ class AndroidTvRemoteClient(
 
     /** Fire-and-forget key tap (always written off the main thread, in order). */
     fun sendKey(keyCode: Int) {
-        writeQueue.trySend {
-            val out = output ?: return@trySend
+        val out = output ?: return
+        enqueue(out) {
             writeMessage(
                 out,
                 ProtoWriter().message(10) {   // remote_key_inject
@@ -607,8 +621,8 @@ class AndroidTvRemoteClient(
     /** Sends a full text string through the TV's IME (fast, no per-char delay). */
     fun sendText(text: String) {
         if (text.isEmpty()) return
-        writeQueue.trySend {
-            val out = output ?: return@trySend
+        val out = output ?: return
+        enqueue(out) {
             writeMessage(
                 out,
                 ProtoWriter().message(21) {          // remote_ime_batch_edit
@@ -628,10 +642,27 @@ class AndroidTvRemoteClient(
     }
 
     private fun reply(message: ProtoWriter) {
+        val out = output ?: return
+        enqueue(out) { writeMessage(out, message) }
+    }
+
+    private fun enqueue(out: OutputStream, write: () -> Unit) {
         writeQueue.trySend {
-            val out = output ?: return@trySend
-            writeMessage(out, message)
+            if (output !== out) return@trySend
+            try { write() } catch (e: java.io.IOException) {
+                wireFailed(out)
+                throw e
+            }
         }
+    }
+
+    private fun wireFailed(out: OutputStream) {
+        if (output !== out) return
+        closeSocketOnly()
+        readerJob?.cancel()
+        readerJob = null
+        _state.value = SessionState.DISCONNECTED
+        _status.value = context.getString(R.string.wc_01)
     }
 
     private fun writeMessage(out: OutputStream, writer: ProtoWriter) {
@@ -651,22 +682,25 @@ class AndroidTvRemoteClient(
     // -----------------------------------------------------------------
 
     private fun closeSocketOnly() {
-        try { socket?.close() } catch (_: Exception) {}
+        val old = socket
         socket = null
         output = null
+        try { old?.close() } catch (_: Exception) {}
     }
 
     fun close() {
-        readerJob?.cancel()
+        val reader = readerJob
         readerJob = null
         closeSocketOnly()
-        if (_state.value != SessionState.ERROR) _state.value = SessionState.IDLE
+        reader?.cancel()
+        _state.value = SessionState.IDLE
     }
 
     /** Full teardown — call from onCleared()/onDestroy(). */
     fun release() {
         close()
         scope.cancel()
+        writeQueue.close()
     }
 
     /** Forgets the pinned certificate for [host] (forces re-pairing). */

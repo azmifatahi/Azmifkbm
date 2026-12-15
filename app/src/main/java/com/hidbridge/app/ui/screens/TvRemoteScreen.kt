@@ -37,6 +37,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.SettingsRemote
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.VolumeDown
@@ -57,10 +58,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.hidbridge.app.MainViewModel
+import com.hidbridge.app.transport.ConnectionMode
 import com.hidbridge.app.hid.HidDescriptor
 import com.hidbridge.app.hid.HidKeymapTranslator
 import com.hidbridge.app.transport.TransportState
 import com.hidbridge.app.ui.GlassPanel
+import com.hidbridge.app.ui.ScreenHeader
 import com.hidbridge.app.wifi.AndroidTvRemoteClient
 import androidx.compose.ui.res.stringResource
 import com.hidbridge.app.R
@@ -77,7 +80,7 @@ fun TvRemoteScreen(vm: MainViewModel) {
     val mode by vm.mode.collectAsStateWithLifecycle()
     val haptics = LocalHapticFeedback.current
     val connected = connection == TransportState.CONNECTED
-    val wifiMode = mode == MainViewModel.Mode.WIFI
+    val wifiMode = mode == ConnectionMode.WIFI
 
     fun tap(block: () -> Unit) {
         haptics.performHapticFeedback(
@@ -94,6 +97,8 @@ fun TvRemoteScreen(vm: MainViewModel) {
         verticalArrangement = Arrangement.spacedBy(12.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
+        ScreenHeader(stringResource(R.string.nav_remote), stringResource(R.string.remote_subtitle), Icons.Default.SettingsRemote)
+
         GlassPanel(cornerRadius = 20.dp, modifier = Modifier.fillMaxWidth()) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -121,12 +126,8 @@ fun TvRemoteScreen(vm: MainViewModel) {
             modifier = Modifier
                 .size(280.dp)
                 .clip(CircleShape)
-                .background(
-                    if (MaterialTheme.colorScheme.background.red < 0.5f)
-                        MaterialTheme.colorScheme.surface
-                    else MaterialTheme.colorScheme.surface.copy(alpha = 0.85f)
-                )
-                .border(2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.3f), CircleShape),
+                .background(MaterialTheme.colorScheme.surface)
+                .border(2.dp, MaterialTheme.colorScheme.outline, CircleShape),
             contentAlignment = Alignment.Center
         ) {
             // Up
@@ -170,7 +171,7 @@ fun TvRemoteScreen(vm: MainViewModel) {
                 modifier = Modifier
                     .size(96.dp)
                     .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.2f))
+                    .background(MaterialTheme.colorScheme.primaryContainer)
                     .border(2.dp, MaterialTheme.colorScheme.primary, CircleShape)
                     .pointerInput(connected) {
                         detectTapGestures(onTap = {
@@ -182,7 +183,7 @@ fun TvRemoteScreen(vm: MainViewModel) {
                 Text(
                     "OK",
                     fontWeight = FontWeight.ExtraBold,
-                    color = MaterialTheme.colorScheme.primary,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
                     style = MaterialTheme.typography.titleLarge
                 )
             }
@@ -291,14 +292,14 @@ private fun DPadButton(
         modifier = modifier
             .size(64.dp)
             .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f))
+            .background(MaterialTheme.colorScheme.primaryContainer)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         Icon(
             icon,
             contentDescription = contentDescription,
-            tint = MaterialTheme.colorScheme.primary,
+            tint = MaterialTheme.colorScheme.onPrimaryContainer,
             modifier = Modifier.size(34.dp)
         )
     }
@@ -315,7 +316,7 @@ private fun RemoteButton(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
             .clip(RoundedCornerShape(16.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (enabled) 0.6f else 0.3f))
+            .background(if (enabled) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface)
             .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 10.dp)
     ) {
@@ -323,7 +324,7 @@ private fun RemoteButton(
             icon,
             contentDescription = label,
             tint = if (enabled) MaterialTheme.colorScheme.onSurface
-            else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f),
+            else MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.size(24.dp)
         )
         Spacer(Modifier.height(4.dp))
@@ -331,7 +332,7 @@ private fun RemoteButton(
             label,
             style = MaterialTheme.typography.labelSmall,
             color = if (enabled) MaterialTheme.colorScheme.onSurface
-            else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f)
+            else MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
 }

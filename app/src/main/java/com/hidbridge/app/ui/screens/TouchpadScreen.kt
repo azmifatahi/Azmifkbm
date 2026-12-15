@@ -42,6 +42,7 @@ import com.hidbridge.app.MainViewModel
 import com.hidbridge.app.hid.HidDescriptor
 import com.hidbridge.app.transport.TransportState
 import com.hidbridge.app.ui.GlassPanel
+import com.hidbridge.app.ui.ScreenHeader
 import kotlin.math.abs
 import kotlin.math.max
 import androidx.compose.ui.res.stringResource
@@ -68,6 +69,8 @@ fun TouchpadScreen(vm: MainViewModel) {
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        ScreenHeader(stringResource(R.string.nav_touchpad), stringResource(R.string.touchpad_subtitle), Icons.Default.Mouse)
+
         GlassPanel(cornerRadius = 20.dp) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -95,12 +98,8 @@ fun TouchpadScreen(vm: MainViewModel) {
                 .weight(1f)
                 .fillMaxWidth()
                 .clip(padShape)
-                .background(
-                    if (MaterialTheme.colorScheme.background.red < 0.5f)
-                        MaterialTheme.colorScheme.surface
-                    else MaterialTheme.colorScheme.surface.copy(alpha = 0.85f)
-                )
-                .border(2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f), padShape)
+                .background(MaterialTheme.colorScheme.surface)
+                .border(2.dp, MaterialTheme.colorScheme.outline, padShape)
                 .pointerInput(connected, sensitivity) {
                     if (!connected) return@pointerInput
                     val viewConfig = this.viewConfiguration
@@ -194,7 +193,7 @@ fun TouchpadScreen(vm: MainViewModel) {
                 Icon(
                     Icons.Default.TouchApp,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.7f),
+                    tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(48.dp)
                 )
                 Spacer(Modifier.height(8.dp))
@@ -266,20 +265,20 @@ private fun ClickButton(label: String, modifier: Modifier = Modifier, enabled: B
             .height(58.dp)
             .clip(RoundedCornerShape(18.dp))
             .background(
-                if (enabled) MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)
+                if (enabled) MaterialTheme.colorScheme.primaryContainer
                 else MaterialTheme.colorScheme.surfaceVariant
             )
             .border(
                 1.dp,
-                if (enabled) MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
-                else MaterialTheme.colorScheme.outline.copy(alpha = 0.3f),
+                if (enabled) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.outlineVariant,
                 RoundedCornerShape(18.dp)
             )
             .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 8.dp),
         contentAlignment = Alignment.Center
     ) {
-        Text(label, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
+        Text(label, fontWeight = FontWeight.SemiBold, color = if (enabled) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

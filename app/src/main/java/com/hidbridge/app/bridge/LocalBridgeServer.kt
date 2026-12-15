@@ -1,6 +1,7 @@
 package com.hidbridge.app.bridge
 
 import android.content.Context
+import android.net.wifi.WifiManager
 import android.util.Log
 import io.ktor.http.ContentType
 import io.ktor.server.application.call
@@ -137,18 +138,17 @@ class LocalBridgeServer(private val context: Context) {
     /** Best-effort IPv4 of the current Wi-Fi/network interface. */
     fun localIpAddress(): String {
         try {
+            val wifi = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+            val ip = wifi?.connectionInfo?.ipAddress ?: 0
+            if (ip != 0) return listOf(ip and 0xFF, (ip shr 8) and 0xFF, (ip shr 16) and 0xFF, (ip shr 24) and 0xFF).joinToString(".")
             val interfaces = NetworkInterface.getNetworkInterfaces()?.toList() ?: emptyList()
-            for (nif in interfaces) {
+            for (nif in interfaces.sortedByDescending { it.name.startsWith("wlan") }) {
                 if (!nif.isUp || nif.isLoopback) continue
                 for (addr in nif.inetAddresses) {
-                    if (addr is Inet4Address && !addr.isLoopbackAddress) {
-                        return addr.hostAddress ?: continue
-                    }
+                    if (addr is Inet4Address && !addr.isLoopbackAddress) return addr.hostAddress ?: continue
                 }
             }
-        } catch (e: Exception) {
-            Log.w(TAG, "ip lookup failed", e)
-        }
+        } catch (e: Exception) { Log.w(TAG, "ip lookup failed", e) }
         return "127.0.0.1"
     }
 
@@ -159,30 +159,32 @@ class LocalBridgeServer(private val context: Context) {
 <head>
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
-<title>HidBridge — جسر التحكم</title>
+<title>كنترولك — جسر التحكم</title>
 <style>
-  :root { --bg:#0b1020; --card:#141b33; --accent:#4f8cff; --ok:#7cf7c1; --text:#eaf0ff; }
+  :root { --bg:#f8f3e9; --card:#ffffff; --accent:#075e68; --ok:#146044; --text:#172722; --muted:#3d574e; --border:#a7bbb0; --field:#e7eee8; --on-accent:#fff; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#101a1d; --card:#18282b; --accent:#72e0d5; --ok:#86e4a9; --text:#f4f5ee; --muted:#d1e2da; --border:#46645d; --field:#263d3c; --on-accent:#062b2c; } }
   * { box-sizing:border-box; font-family:system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif; }
   body { margin:0; min-height:100vh; display:flex; align-items:center; justify-content:center;
-         background:radial-gradient(1200px 600px at 20% -10%,#1a2550 0%,var(--bg) 60%); color:var(--text); }
-  .card { width:min(560px,92vw); background:rgba(20,27,51,.85); border:1px solid rgba(255,255,255,.08);
-          border-radius:24px; padding:28px; box-shadow:0 30px 80px rgba(0,0,0,.45); backdrop-filter:blur(14px); }
+         background:var(--bg); color:var(--text); }
+  .card { width:min(560px,92vw); background:var(--card); border:1px solid var(--border); border-top:4px solid var(--accent);
+          border-radius:24px; padding:28px; box-shadow:0 18px 48px rgba(0,0,0,.18); }
   h1 { margin:0 0 6px; font-size:22px; }
-  .status { display:flex; align-items:center; gap:10px; margin:14px 0 20px; color:#9fb0d8; font-size:14px; }
+  .status { display:flex; align-items:center; gap:10px; margin:14px 0 20px; color:var(--muted); font-size:14px; }
   .dot { width:10px; height:10px; border-radius:50%; background:var(--ok); box-shadow:0 0 12px var(--ok); }
-  #text { width:100%; min-height:180px; resize:vertical; background:#0d142b; color:var(--text);
-          border:1px solid rgba(255,255,255,.1); border-radius:16px; padding:16px; font-size:17px; line-height:1.7; }
+  #text { width:100%; min-height:180px; resize:vertical; background:var(--field); color:var(--text);
+          border:1px solid var(--border); border-radius:16px; padding:16px; font-size:17px; line-height:1.7; }
   .row { display:flex; gap:10px; margin-top:14px; }
   button { flex:1; border:0; border-radius:14px; padding:13px; font-size:15px; font-weight:600; cursor:pointer; }
-  .primary { background:var(--accent); color:#fff; }
-  .ghost { background:rgba(255,255,255,.08); color:var(--text); }
+  #text::placeholder { color:var(--muted); opacity:1; }
+  .primary { background:var(--accent); color:var(--on-accent); }
+  .ghost { background:var(--field); color:var(--text); border:1px solid var(--border); }
   #toast { position:fixed; bottom:24px; left:50%; transform:translateX(-50%); background:var(--ok);
-           color:#04240f; padding:10px 18px; border-radius:999px; font-weight:700; opacity:0; transition:.3s; }
+           color:var(--card); padding:10px 18px; border-radius:999px; font-weight:700; opacity:0; transition:.3s; }
 </style>
 </head>
 <body>
 <div class="card">
-  <h1>هيد بريدج — جسر التحكم</h1>
+  <h1>كنترولك — جسر التحكم</h1>
   <div class="status"><span class="dot" id="dot"></span><span id="statusText">جاري الاتصال بالهاتف…</span></div>
   <textarea id="text" placeholder="النص المرسل من الهاتف يظهر هنا…"></textarea>
   <div class="row">

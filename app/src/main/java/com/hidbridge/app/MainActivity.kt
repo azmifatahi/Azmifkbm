@@ -4,17 +4,20 @@ import android.Manifest
 import android.content.Context
 import android.os.Build
 import android.os.Bundle
+import android.content.res.Configuration
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bluetooth
@@ -24,16 +27,21 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SettingsRemote
 import androidx.compose.material.icons.filled.TextSnippet
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Snackbar
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -41,7 +49,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -56,7 +66,9 @@ import com.hidbridge.app.ui.screens.TouchpadScreen
 import com.hidbridge.app.ui.screens.TvRemoteScreen
 import com.hidbridge.app.ui.theme.HidBridgeContent
 import com.hidbridge.app.ui.theme.backgroundBrush
+import com.hidbridge.app.ui.SudanMotif
 import androidx.compose.ui.res.stringResource
+import androidx.core.view.WindowCompat
 
 class MainActivity : ComponentActivity() {
 
@@ -93,6 +105,13 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        val theme = getSharedPreferences("hidbridge_settings", Context.MODE_PRIVATE).getString("app_theme", "system") ?: "system"
+        val systemDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        val dark = when (theme) { "light" -> false; "dark" -> true; else -> systemDark }
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = !dark
+            isAppearanceLightNavigationBars = !dark
+        }
 
         // Runtime permissions: Bluetooth (12+) / location (≤11) for discovery,
         // notifications for the update prompt.
@@ -108,11 +127,14 @@ class MainActivity : ComponentActivity() {
                 add(Manifest.permission.POST_NOTIFICATIONS)
             }
         }
-        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { }
-            .launch(needed.toTypedArray())
+        val missing = needed.filter { checkSelfPermission(it) != android.content.pm.PackageManager.PERMISSION_GRANTED }
+        val permissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+            (application as HidBridgeApp).connections.onAppResumed()
+        }
+        if (missing.isNotEmpty()) permissions.launch(missing.toTypedArray())
 
         setContent {
-            HidBridgeContent {
+            HidBridgeContent(dark = dark) {
                 val vm: MainViewModel = viewModel()
                 AppRoot(vm)
             }
@@ -208,7 +230,7 @@ private fun AppRoot(vm: MainViewModel) {
         )
     }
 
-    val dark = isSystemInDarkTheme()
+    val dark = MaterialTheme.colorScheme.background.red < 0.5f
 
     Box(
         modifier = Modifier
@@ -217,13 +239,23 @@ private fun AppRoot(vm: MainViewModel) {
     ) {
         Scaffold(
             containerColor = androidx.compose.ui.graphics.Color.Transparent,
-            snackbarHost = { SnackbarHost(snackbar) },
+            snackbarHost = { SnackbarHost(snackbar) { data ->
+                Snackbar(data, containerColor = MaterialTheme.colorScheme.surfaceVariant, contentColor = MaterialTheme.colorScheme.onSurfaceVariant)
+            } },
+            topBar = { BrandHeader() },
             bottomBar = {
-                NavigationBar {
+                NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
                     destinations.forEachIndexed { index, dest ->
                         NavigationBarItem(
                             selected = selected == index,
                             onClick = { selected = index },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                selectedTextColor = MaterialTheme.colorScheme.primary,
+                                indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                            ),
                             icon = {
                                 Icon(
                                     dest.icon,
@@ -239,7 +271,8 @@ private fun AppRoot(vm: MainViewModel) {
                                     text = stringResource(dest.labelRes),
                                     maxLines = 1,
                                     softWrap = false,
-                                    fontSize = 10.sp,
+                                    fontSize = 11.sp,
+                                    fontWeight = if (selected == index) FontWeight.SemiBold else FontWeight.Medium,
                                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                                 )
                             }
@@ -249,11 +282,30 @@ private fun AppRoot(vm: MainViewModel) {
             }
         ) { padding ->
             Box(modifier = Modifier.padding(padding)) {
-                // Keep the Connection Hub alive while other tabs are shown so
-                // discovery results and the bridge keep running.
+                // The application controller, rather than this composable, owns
+                // discovery and live sessions while switching tabs.
                 val current = destinations[selected]
                 current.content(vm)
             }
         }
     }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun BrandHeader() {
+    TopAppBar(
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.SettingsRemote, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(26.dp))
+                Spacer(Modifier.width(10.dp))
+                Column {
+                    Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                    Text(stringResource(R.string.brand_tagline), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        },
+        actions = { SudanMotif(modifier = Modifier.width(78.dp).height(34.dp)) },
+        colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface)
+    )
 }

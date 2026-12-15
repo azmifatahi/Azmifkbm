@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_full_name">HidBridge — تحكم شامل: كيبورد وماوس وريموت وبلوتوث وواي فاي وأشعة IR</string>
-    <string name="app_name">هيد بريدج — تحكم شامل</string>
+    <string name="app_full_name">كنترولك — كيبورد وماوس وريموت عبر البلوتوث والواي فاي</string>
+    <string name="app_name">كنترولك</string>
     <string name="bt_02">البلوتوث غير مدعوم على هذا الجهاز</string>
     <string name="bt_03">البلوتوث مطفأ — فعّله أولاً</string>
     <string name="bt_04">خدمة البلوتوث تستجيب ببطء — أعد المحاولة</string>
     <string name="bt_05">جهاز موصول</string>
-    <string name="bt_06">متصل بـ %%1%1$s</string>
+    <string name="bt_06">متصل بـ %1$s</string>
     <string name="bt_07">جاري الاتصال…</string>
     <string name="bt_08">انقطع الاتصال</string>
     <string name="bt_09">تم فصل الجهاز</string>
@@ -34,9 +34,9 @@
     <string name="btn_scan">بحث عن أجهزة</string>
     <string name="cn_01">الهدف: %1$s</string>
     <string name="cn_02">بحث</string>
-    <string name="cn_04">إغلاق التطبيق</string>
+    <string name="cn_04">خروج من التطبيق</string>
     <string name="cn_05">يتوفر تحديث جديد — %1$s</string>
-    <string name="cn_06">جاري التحميل… %1$s%</string>
+    <string name="cn_06">جاري التحميل… %1$s%%</string>
     <string name="cn_11">جاري البحث…</string>
     <string name="cn_12">بحث</string>
     <string name="cn_13">وضع الاقتران</string>
@@ -45,17 +45,17 @@
     <string name="cn_16">الأجهزة</string>
     <string name="cn_17">أجهزة التلفاز</string>
     <string name="cn_18">لا توجد أجهزة — ابدأ البحث، أو فعّل وضع الاقتران ليرتبط اللابتوب بك</string>
-    <string name="cn_19">لا يوجد تلفاز — تأكد من اتصال اللابتوب/الهاتف بنفس شبكة الواي فاي ثم ابدأ البحث</string>
+    <string name="cn_19">لا يوجد تلفاز — تأكد أن التلفاز والهاتف على نفس شبكة الواي فاي ثم ابدأ البحث</string>
     <string name="cn_20">إضافة جسر متصفح للابتوب يدوياً</string>
     <string name="cn_23">خطأ</string>
     <string name="cn_26">رمز الاقتران</string>
-    <string name="cn_27">أدخل الرمز الستّي (hex) الظاهر على شاشة التلفاز</string>
+    <string name="cn_27">أدخل الرمز المكوّن من 6 أحرف وأرقام (hex) الظاهر على شاشة التلفاز</string>
     <string name="cn_28">مثال: 3F4D12</string>
     <string name="cn_29">إلغاء</string>
     <string name="empty_devices">لا توجد أجهزة — ابدأ البحث أولاً</string>
     <string name="kb_57">لغة الجهاز المستقبل: </string>
     <string name="kb_61">إرسال Alt+Shift تلقائياً عند التبديل</string>
-    <string name="kb_62">اكتب هنا… (الأختصارات تظهر تلقائياً)</string>
+    <string name="kb_62">اكتب هنا… (الاختصارات تظهر تلقائياً)</string>
     <string name="kb_65">غير متصل — افتح قسم الاتصال أولاً</string>
     <string name="kb_66">اضغط مسافة بعد الاختصار لاستبداله فوراً، أو اختره من الشريط أعلاه</string>
     <string name="kb_69">مسافة</string>
@@ -73,7 +73,7 @@
     <string name="ma_08">التثبيت يتم فوق النسخة الحالية بدون فقدان بياناتك.</string>
     <string name="ma_09">قد يطلب النظام أولاً السماح بتثبيت التطبيقات من هذا </string>
     <string name="ma_10">التطبيق — اسمح ثم يُتابَع التثبيت تلقائياً.</string>
-    <string name="ma_11">جاري التحميل… %1$s%</string>
+    <string name="ma_11">جاري التحميل… %1$s%%</string>
     <string name="ma_14">تنزيل من المتصفح</string>
     <string name="mode_bluetooth">بلوتوث HID</string>
     <string name="mode_wifi">واي فاي</string>
@@ -81,7 +81,7 @@
     <string name="nav_keyboard">الكيبورد</string>
     <string name="nav_remote">الريموت</string>
     <string name="nav_settings">الضبط</string>
-    <string name="nav_snippets">الاختصارات</string>
+    <string name="nav_snippets">اختصارات</string>
     <string name="nav_touchpad">اللمس</string>
     <string name="remote_back">رجوع</string>
     <string name="remote_home">الرئيسية</string>
@@ -168,10 +168,10 @@
     <string name="vm_06">فشل الاستيراد: %1$s</string>
     <string name="vm_11">يتوفر تحديث جديد: %1$s</string>
     <string name="vm_12">اسمح أولاً بتثبيت التطبيقات من هذا التطبيق </string>
-    <string name="vm_13">(ستفتح الإعدادات الآن) ثم عد واضغط «تحديث الآن» مرة أخرى</string>
-    <string name="vm_14">فشل التحميل: %%1%1$s</string>
+    <string name="vm_13">(ستفتح الإعدادات الآن) ثم عد ويتابع التنزيل تلقائياً</string>
+    <string name="vm_14">فشل التحميل: %1$s</string>
     <string name="vm_15">الملف المحمّل غير صالح — اضغط «تحديث الآن» لإعادة التحميل</string>
-    <string name="vm_16">تعذّر فتح مثبّت النظام: %%1%1$s — </string>
+    <string name="vm_16">تعذّر فتح مثبّت النظام: %1$s — </string>
     <string name="vm_17">جرّب زر «تنزيل من المتصفح»</string>
     <string name="vm_18">تعذّر فتح المتصفح للتنزيل اليدوي</string>
     <string name="vm_net">خطأ في الشبكة</string>
@@ -180,7 +180,7 @@
     <string name="wc_03">أدخل الرمز الستّي المعروض على التلفاز</string>
     <string name="wc_04">الرمز غير صالح (6 أحرف hex)</string>
     <string name="wc_05">تم الاقتران بنجاح</string>
-    <string name="wc_06">فشل الاقتران: %%1%1$s</string>
+    <string name="wc_06">فشل الاقتران: %1$s</string>
     <string name="wc_07">الرمز خاطئ — تأكد من الرمز المعروض على التلفاز</string>
     <string name="wc_08">جاري الاتصال بالتحكم…</string>
     <string name="wc_09">متصل بالتحكم</string>
@@ -196,4 +196,26 @@
     <string name="wf_08">تعذّر تشغيل الجسر: %1$s</string>
     <string name="wf_09">تم قطع الاتصال</string>
     <string name="wf_10">تم إيقاف الجسر</string>
+    <string name="brand_tagline">بروح سودانية</string>
+    <string name="hub_subtitle">البلوتوث والواي فاي… اتصالك ما بينقطع</string>
+    <string name="keyboard_subtitle">اكتب بالعربي والإنجليزي بسهولة</string>
+    <string name="touchpad_subtitle">تحكّم بالمؤشر بلمسة واحدة</string>
+    <string name="remote_subtitle">كل أزرار التلفاز في مكان واحد</string>
+    <string name="snippets_subtitle">نصوصك الجاهزة أقرب ليك</string>
+    <string name="settings_subtitle">خلّي التطبيق على مزاجك</string>
+    <string name="session_hint">التبديل أو الخروج لا يقطع الاتصال. زر «قطع الاتصال» يفصل الوضع الحالي فقط.</string>
+    <string name="status_connecting">جاري الاتصال</string>
+    <string name="settings_theme">المظهر</string>
+    <string name="settings_theme_system">حسب الجهاز</string>
+    <string name="settings_theme_light">نهاري</string>
+    <string name="settings_theme_dark">ليلي</string>
+    <string name="settings_theme_hint">ألوان واضحة ومريحة في الوضعين، مع اختيار يدوي.</string>
+    <string name="service_channel">الاتصال في الخلفية</string>
+    <string name="service_channel_desc">يبقي البلوتوث والواي فاي متصلين أثناء الخروج من الشاشة</string>
+    <string name="service_connected">الاتصال شغال في الخلفية</string>
+    <string name="service_reconnecting">بنحاول نرجّع الاتصال…</string>
+    <string name="service_running">كنترولك شغال في الخلفية</string>
+    <string name="service_disconnect">فصل كل الاتصالات</string>
+    <string name="settings_check_update">فحص التحديثات</string>
+    <string name="kb_backspace">حذف حرف</string>
 </resources>

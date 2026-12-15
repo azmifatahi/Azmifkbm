@@ -2,83 +2,74 @@ package com.hidbridge.app.ui.theme
 
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 
-// ---------------------------------------------------------------------------
-// Two brand colors — used consistently across both themes:
-//   1) Blue  (primary / actions / focus)
-//   2) Mint  (success / connected / highlights)
-// ---------------------------------------------------------------------------
-val AccentBlue = Color(0xFF4F8CFF)      // light-mode primary
-val AccentBlueDark = Color(0xFF7FA9FF)  // dark-mode primary (brighter on dark)
-val AccentMint = Color(0xFF7CF7C1)      // shared accent (both themes)
-
-val GlassLight = Color(0xE6FFFFFF)      //90% white — readable over gradient
-val GlassDark = Color(0xE6141B33)       //90% navy — readable over gradient
-val GlassBorderLight = Color(0x594F8CFF)
-val GlassBorderDark = Color(0x4D7FA9FF)
+// Nile, green and warm desert accents are shared by every screen.
+val AccentBlue = Color(Palette.Nile)
+val AccentBlueDark = Color(Palette.NileBright)
+val AccentMint = Color(Palette.GreenBright)
+val GlassLight = Color(Palette.LightSurface)
+val GlassDark = Color(Palette.DarkSurface)
+val GlassBorderLight = Color(Palette.LightOutlineVariant)
+val GlassBorderDark = Color(Palette.DarkOutlineVariant)
 
 private val LightColors = lightColorScheme(
-    primary = AccentBlue,
-    onPrimary = Color.White,
-    secondary = AccentMint,
-    onSecondary = Color(0xFF04240F),
-    tertiary = AccentBlue,
-    background = Color(0xFFF3F6FB),
-    onBackground = Color(0xFF101528),
-    surface = Color(0xFFFFFFFF),
-    onSurface = Color(0xFF101528),
-    surfaceVariant = Color(0xFFE8EDF9),
-    onSurfaceVariant = Color(0xFF3D4866),
-    outline = Color(0xFF9AA5C4),
-    error = Color(0xFFD32F2F)
+    primary = Color(Palette.Nile), onPrimary = Color.White,
+    primaryContainer = Color(Palette.NilePale), onPrimaryContainer = Color(0xFF073B40),
+    secondary = Color(Palette.Green), onSecondary = Color.White,
+    secondaryContainer = Color(Palette.GreenPale), onSecondaryContainer = Color(0xFF123D2B),
+    tertiary = Color(Palette.Sand), onTertiary = Color.White,
+    tertiaryContainer = Color(0xFFF5E2C3), onTertiaryContainer = Color(0xFF59320B),
+    background = Color(Palette.LightBackground), onBackground = Color(Palette.LightText),
+    surface = Color(Palette.LightSurface), onSurface = Color(Palette.LightText),
+    surfaceVariant = Color(Palette.LightSurfaceVariant), onSurfaceVariant = Color(Palette.LightMuted),
+    outline = Color(Palette.LightOutline), outlineVariant = Color(Palette.LightOutlineVariant),
+    error = Color(Palette.Red), onError = Color.White,
+    errorContainer = Color(0xFFF8DDE0), onErrorContainer = Color(0xFF761A26)
 )
 
 private val DarkColors = darkColorScheme(
-    primary = AccentBlueDark,
-    onPrimary = Color(0xFF08101F),
-    secondary = AccentMint,
-    onSecondary = Color(0xFF04240F),
-    tertiary = AccentBlueDark,
-    background = Color(0xFF0B1020),
-    onBackground = Color(0xFFEAF0FF),
-    surface = Color(0xFF151C36),
-    onSurface = Color(0xFFEAF0FF),
-    surfaceVariant = Color(0xFF212B4E),
-    onSurfaceVariant = Color(0xFFBFCBF0),   // bright enough to read on navy
-    outline = Color(0xFF5A6794),            // visible borders in dark mode
-    error = Color(0xFFFF8A80)
+    primary = Color(Palette.NileBright), onPrimary = Color(0xFF062B2C),
+    primaryContainer = Color(Palette.NileDeep), onPrimaryContainer = Color(0xFFD8FAF4),
+    secondary = Color(Palette.GreenBright), onSecondary = Color(0xFF092C1B),
+    secondaryContainer = Color(Palette.GreenDeep), onSecondaryContainer = Color(0xFFDDF9E8),
+    tertiary = Color(Palette.SandBright), onTertiary = Color(0xFF3B2108),
+    tertiaryContainer = Color(0xFF54391F), onTertiaryContainer = Color(0xFFFFE3B8),
+    background = Color(Palette.DarkBackground), onBackground = Color(Palette.DarkText),
+    surface = Color(Palette.DarkSurface), onSurface = Color(Palette.DarkText),
+    surfaceVariant = Color(Palette.DarkSurfaceVariant), onSurfaceVariant = Color(Palette.DarkMuted),
+    outline = Color(Palette.DarkOutline), outlineVariant = Color(Palette.DarkOutlineVariant),
+    error = Color(Palette.RedBright), onError = Color(0xFF3A0B13),
+    errorContainer = Color(0xFF582C35), onErrorContainer = Color(0xFFFFDCE0)
 )
 
-/** Ambient gradient backgrounds (light & dark) — same two-color identity. */
-/**
- * Per-tab background gradients — every section gets its own atmosphere
- * (connection=navy, keyboard=violet, touchpad=teal, remote=slate-plum,
- * snippets=warm amber, IR=infrared red).
- */
-fun backgroundBrush(dark: Boolean, tab: Int = 0): Brush {
-    val colors = when (tab) {
-        1 -> if (dark) listOf(Color(0xFF100E28), Color(0xFF1D1748), Color(0xFF100E28))
-        else listOf(Color(0xFFF2F0FC), Color(0xFFE9E5FA), Color(0xFFF2F0FC))
-        2 -> if (dark) listOf(Color(0xFF071A1E), Color(0xFF0E2E30), Color(0xFF071A1E))
-        else listOf(Color(0xFFEAF7F6), Color(0xFFDDF1EE), Color(0xFFEAF7F6))
-        3 -> if (dark) listOf(Color(0xFF151122), Color(0xFF2A1E3D), Color(0xFF151122))
-        else listOf(Color(0xFFF4F0F8), Color(0xFFECE4F2), Color(0xFFF4F0F8))
-        4 -> if (dark) listOf(Color(0xFF1E150D), Color(0xFF352513), Color(0xFF1E150D))
-        else listOf(Color(0xFFFBF4EA), Color(0xFFF7EBDA), Color(0xFFFBF4EA))
-        5 -> if (dark) listOf(Color(0xFF14161C), Color(0xFF1F232E), Color(0xFF14161C))
-        else listOf(Color(0xFFF2F4F7), Color(0xFFE7EAF0), Color(0xFFF2F4F7))
-        else -> if (dark) {
-            listOf(Color(0xFF0B1020), Color(0xFF131A38), Color(0xFF0B1020))
-        } else {
-            listOf(Color(0xFFF3F6FB), Color(0xFFE8EEFB), Color(0xFFF3F6FB))
-        }
-    }
-    return Brush.verticalGradient(colors)
+private val AppTypography = Typography().run {
+    copy(
+        titleLarge = titleLarge.copy(fontWeight = FontWeight.Bold),
+        titleMedium = titleMedium.copy(fontWeight = FontWeight.SemiBold),
+        titleSmall = titleSmall.copy(fontWeight = FontWeight.SemiBold),
+        bodyLarge = bodyLarge.copy(fontFamily = FontFamily.SansSerif),
+        bodyMedium = bodyMedium.copy(fontFamily = FontFamily.SansSerif),
+        bodySmall = bodySmall.copy(fontSize = 13.sp),
+        labelLarge = labelLarge.copy(fontWeight = FontWeight.SemiBold),
+        labelMedium = labelMedium.copy(fontWeight = FontWeight.Medium),
+        labelSmall = labelSmall.copy(fontSize = 12.sp)
+    )
+}
+
+/** The background is deliberately quiet; high-contrast opaque cards carry the content. */
+fun backgroundBrush(dark: Boolean, tab: Int = 0): Brush = if (dark) {
+    Brush.verticalGradient(listOf(Color(Palette.DarkBackground), Color(0xFF142426), Color(Palette.DarkBackground)))
+} else {
+    Brush.verticalGradient(listOf(Color(Palette.LightBackground), Color(0xFFF0F2E8), Color(Palette.LightBackground)))
 }
 
 @Composable
@@ -86,8 +77,5 @@ fun HidBridgeContent(
     dark: Boolean = isSystemInDarkTheme(),
     content: @Composable () -> Unit
 ) {
-    MaterialTheme(
-        colorScheme = if (dark) DarkColors else LightColors,
-        content = content
-    )
+    MaterialTheme(colorScheme = if (dark) DarkColors else LightColors, typography = AppTypography, content = content)
 }

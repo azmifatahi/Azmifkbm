@@ -44,7 +44,7 @@ interface InputTransportManager {
     /** Tears the connection down safely. */
     fun disconnect()
 
-    /** Releases every resource (sockets, receivers, proxies). Call from onCleared(). */
+    /** Releases every resource (sockets, receivers, proxies) on application teardown only. */
     fun release()
 
     // ----- reports (low level) -----

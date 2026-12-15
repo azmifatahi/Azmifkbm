@@ -22,6 +22,7 @@ import androidx.compose.material.icons.automirrored.filled.Backspace
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.SpaceBar
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
@@ -46,6 +47,7 @@ import com.hidbridge.app.MainViewModel
 import com.hidbridge.app.hid.HidKeymapTranslator
 import com.hidbridge.app.transport.TransportState
 import com.hidbridge.app.ui.GlassPanel
+import com.hidbridge.app.ui.ScreenHeader
 import androidx.compose.ui.res.stringResource
 import com.hidbridge.app.R
 
@@ -69,6 +71,8 @@ data class KeyDef(
 
 enum class KeyAction { SHIFT, BACKSPACE, SPACE, ENTER, SYMBOLS, LANG }
 
+private fun keyPair(base: String, shifted: String) = KeyDef(base, shiftOutput = shifted, shiftLabel = shifted)
+
 private fun enRows(): List<List<KeyDef>> {
     val letters = listOf(
         "qwertyuiop".map { KeyDef(it.toString()) },
@@ -80,13 +84,13 @@ private fun enRows(): List<List<KeyDef>> {
     val digits = "1234567890".map {
         KeyDef(
             it.toString(),
-            shiftOutput = listOf("!", "@", "#", "$", "%", "^", "&", "*", "(", ")")[it - '0']
+            shiftOutput = listOf("!", "@", "#", "$", "%", "^", "&", "*", "(", ")")["1234567890".indexOf(it)]
         )
     }
     val punct = listOf(
-        KeyDef("-", "_"), KeyDef("=", "+"), KeyDef("[", "{"), KeyDef("]", "}"),
-        KeyDef("\\", "|"), KeyDef(";", ":"), KeyDef("'", "\""), KeyDef(",", "<"),
-        KeyDef(".", ">"), KeyDef("/", "?")
+        keyPair("-", "_"), keyPair("=", "+"), keyPair("[", "{"), keyPair("]", "}"),
+        keyPair("\\", "|"), keyPair(";", ":"), keyPair("'", "\""), keyPair(",", "<"),
+        keyPair(".", ">"), keyPair("/", "?")
     )
     return listOf(digits, punct) + letters
 }
@@ -128,26 +132,26 @@ private fun arRows(): List<List<KeyDef>> {
 
 private fun enBottom(): List<KeyDef> = listOf(
     KeyDef("", action = KeyAction.SYMBOLS, label = "123", widthWeight = 1.4f),
-    KeyDef(",", "<"),
+    keyPair(",", "<"),
     KeyDef("", action = KeyAction.SPACE, widthWeight = 4.5f),
-    KeyDef(".", ">"),
+    keyPair(".", ">"),
     KeyDef("", action = KeyAction.ENTER, widthWeight = 1.6f)
 )
 
 private fun symbolsRows(arabicDigits: Boolean): List<List<KeyDef>> {
     val digits = if (arabicDigits) "٠١٢٣٤٥٦٧٨٩".map { KeyDef(it.toString()) }
     else "1234567890".map {
-        KeyDef(it.toString(), shiftOutput = listOf("!", "@", "#", "$", "%", "^", "&", "*", "(", ")")[it - '0'])
+        KeyDef(it.toString(), shiftOutput = listOf("!", "@", "#", "$", "%", "^", "&", "*", "(", ")")["1234567890".indexOf(it)])
     }
     val row2 = listOf(
-        KeyDef("-", "_"), KeyDef("=", "+"), KeyDef("[", "{"), KeyDef("]", "}"),
-        KeyDef("\\", "|"), KeyDef(";", ":"), KeyDef("'", "\""), KeyDef(",", "<"),
-        KeyDef(".", ">"), KeyDef("/", "?")
+        keyPair("-", "_"), keyPair("=", "+"), keyPair("[", "{"), keyPair("]", "}"),
+        keyPair("\\", "|"), keyPair(";", ":"), keyPair("'", "\""), keyPair(",", "<"),
+        keyPair(".", ">"), keyPair("/", "?")
     )
     val row3 = listOf(
-        KeyDef("`", "~"), KeyDef("!", "@"), KeyDef("#", "$"), KeyDef("%", "^"),
-        KeyDef("&", "*"), KeyDef("(", ")"), KeyDef("+", "±"), KeyDef("،", ";"),
-        KeyDef("؟", ":"), KeyDef("\"", "'")
+        keyPair("`", "~"), keyPair("!", "@"), keyPair("#", "$"), keyPair("%", "^"),
+        keyPair("&", "*"), keyPair("(", ")"), keyPair("+", "±"), keyPair("،", ";"),
+        keyPair("؟", ":"), keyPair("\"", "'")
     )
     return listOf(digits, row2, row3)
 }
@@ -174,6 +178,8 @@ fun KeyboardScreen(vm: MainViewModel) {
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
+        ScreenHeader(stringResource(R.string.nav_keyboard), stringResource(R.string.keyboard_subtitle), Icons.Default.Keyboard)
+
         // -------- header: language + target layout --------
         GlassPanel(cornerRadius = 20.dp) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -248,14 +254,14 @@ fun KeyboardScreen(vm: MainViewModel) {
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(999.dp))
-                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.15f))
+                                    .background(MaterialTheme.colorScheme.primaryContainer)
                                     .clickable { vm.applySuggestion(s) }
                                     .padding(horizontal = 12.dp, vertical = 6.dp)
                             ) {
                                 Text(
                                     "${s.trigger} ⇢ ${s.expansion.take(18)}",
                                     style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.primary,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
                                     maxLines = 1
                                 )
                             }
@@ -366,11 +372,9 @@ private fun KeyboardKey(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
-    val dark = MaterialTheme.colorScheme.background.red < 0.5f
     val shape = RoundedCornerShape(12.dp)
-    val baseColor = if (dark) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surface
-    val specialColor = if (dark) MaterialTheme.colorScheme.surfaceVariant
-    else MaterialTheme.colorScheme.surfaceVariant
+    val baseColor = MaterialTheme.colorScheme.surface
+    val specialColor = MaterialTheme.colorScheme.surfaceVariant
 
     val label: String = when {
         key.action == KeyAction.SPACE -> ""
@@ -386,13 +390,13 @@ private fun KeyboardKey(
             .height(46.dp)
             .clip(shape)
             .background(if (key.action != null && key.action != KeyAction.SYMBOLS) specialColor else baseColor)
-            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f), shape)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         when (key.action) {
             KeyAction.BACKSPACE -> Icon(
-                Icons.AutoMirrored.Filled.Backspace, stringResource(R.string.snippets_delete), Modifier.size(20.dp)
+                Icons.AutoMirrored.Filled.Backspace, stringResource(R.string.kb_backspace), Modifier.size(20.dp)
             )
             KeyAction.SPACE -> Icon(
                 Icons.Default.SpaceBar, stringResource(R.string.kb_69), Modifier.size(20.dp)
@@ -412,6 +416,7 @@ private fun KeyboardKey(
                 style = MaterialTheme.typography.bodyLarge,
                 fontWeight = if (key.output.isNotEmpty() && key.output[0].isLetter()) FontWeight.Medium
                 else FontWeight.Normal,
+                color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1
             )
         }

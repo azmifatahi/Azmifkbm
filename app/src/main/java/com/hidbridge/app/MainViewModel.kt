@@ -9,22 +9,18 @@ import com.hidbridge.app.data.SnippetsRepository
 import android.content.Context
 import com.hidbridge.app.hid.HidDescriptor
 import com.hidbridge.app.hid.HidKeymapTranslator
-import com.hidbridge.app.transport.BluetoothHidTransport
-import com.hidbridge.app.transport.DeviceKind
+import com.hidbridge.app.transport.ConnectionMode
 import com.hidbridge.app.transport.InputTransportManager
 import com.hidbridge.app.transport.TransportState
 import com.hidbridge.app.transport.TransportTarget
-import com.hidbridge.app.transport.WifiZeroInstallTransport
 import com.hidbridge.app.update.AppUpdater
 import com.hidbridge.app.wifi.AndroidTvRemoteClient
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -33,8 +29,8 @@ import kotlinx.coroutines.launch
  * snippet database, keyboard composition buffer, touchpad settings and the
  * auto-updater.
  *
- * All transports are released in [onCleared] (Bluetooth profile proxy, TV
- * sockets, Ktor bridge) so nothing leaks when the Activity dies.
+ * The application-scoped connection controller owns the transports so an
+ * Activity recreation never disconnects them.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class MainViewModel(app: Application) : AndroidViewModel(app) {
@@ -43,246 +39,28 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         private const val TAG = "MainViewModel"
     }
 
-    // ------------------------------------------------------------------
-    // Transports
-    // ------------------------------------------------------------------
-    val bluetooth = BluetoothHidTransport(app)
-    val wifi = WifiZeroInstallTransport(app)
+    // Transports live in the Application, not in this ViewModel: an Activity
+    // recreation or the system closing the UI must never tear down a session.
+    private val connections = (app as HidBridgeApp).connections
+    val bluetooth = connections.bluetooth
+    val wifi = connections.wifi
+    val mode = connections.mode
+    val activeTransport = connections.activeTransport
+    val connectionState = connections.connectionState
+    val statusMessage = connections.statusMessage
+    val currentTarget = connections.currentTarget
 
-    enum class Mode { BLUETOOTH, WIFI }
+    fun setMode(mode: ConnectionMode) = connections.setMode(mode)
+    fun discover() = connections.discover()
+    fun pairingMode() = connections.pairingMode()
+    fun connect(target: TransportTarget) = connections.connect(target)
+    fun disconnect() = connections.disconnect()
+    fun disconnectAll() = connections.disconnectAll()
+    fun connectLaptopWithoutBluetooth() = connections.connectLaptop()
+    fun submitPairingCode(code: String) = connections.submitPairingCode(code)
+    fun cancelPairing() = connections.cancelPairing()
 
-    private val _mode = MutableStateFlow(Mode.BLUETOOTH)
-    val mode: StateFlow<Mode> = _mode
-
-    val activeTransport: StateFlow<InputTransportManager> = _mode.map { m ->
-        when (m) {
-            Mode.BLUETOOTH -> bluetooth
-            Mode.WIFI -> wifi
-        }
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, bluetooth)
-
-    val connectionState: StateFlow<TransportState> =
-        combine(_mode, bluetooth.state, wifi.state) { m, bt, wf ->
-            if (m == Mode.BLUETOOTH) bt else wf
-        }.stateIn(viewModelScope, SharingStarted.Eagerly, TransportState.DISCONNECTED)
-
-    val statusMessage: StateFlow<String> =
-        combine(_mode, bluetooth.statusMessage, wifi.statusMessage) { m, bt, wf ->
-            if (m == Mode.BLUETOOTH) bt else wf
-        }.stateIn(viewModelScope, SharingStarted.Eagerly, appCtx.getString(R.string.status_disconnected))
-
-    val currentTarget: StateFlow<TransportTarget?> =
-        combine(_mode, bluetooth.currentTarget, wifi.currentTarget) { m, bt, wf ->
-            if (m == Mode.BLUETOOTH) bt else wf
-        }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
-
-    fun setMode(mode: Mode) {
-        if (_mode.value == mode) return
-        // Leaving a mode is a user decision — never auto-reconnect the pipe
-        // we are about to tear down.
-        userStopped = true
-        desiredTarget = null
-        // Only disconnect the pipe we are leaving — full teardown (profile
-        // proxies, sockets, NSD, bridge) happens in onCleared(). This keeps
-        // switching between modes instant and safe.
-        when (mode) {
-            Mode.WIFI -> bluetooth.disconnect()
-            Mode.BLUETOOTH -> {
-                wifi.disconnect()
-                wifi.discovery.stop()
-            }
-        }
-        _mode.value = mode
-    }
-
-    // ------------------------------------------------------------------
-    // Session restore + automatic reconnect
-    //
-    // Leaving the app used to drop the link with nothing to bring it back.
-    // The last connected target is persisted the moment we reach CONNECTED,
-    // restored on the next launch, and re-tried with backoff after any
-    // unexpected drop (user-initiated disconnects stay silent).
-    // ------------------------------------------------------------------
-    private val sessionPrefs = app.getSharedPreferences("hidbridge_session", Context.MODE_PRIVATE)
-    private var desiredTarget: TransportTarget? = null
-    private var reconnectAttempts = 0
-    private var userStopped = false
-    private var nextRetryAt = 0L
-    private var connectJob: kotlinx.coroutines.Job? = null
-
-    init {
-        // Persist the last working session.
-        viewModelScope.launch {
-            combine(_mode, currentTarget, connectionState) { m, t, s -> Triple(m, t, s) }
-                .collect { (mode, target, state) ->
-                    if (state == TransportState.CONNECTED && target != null) {
-                        reconnectAttempts = 0
-                        sessionPrefs.edit()
-                            .putString("mode", mode.name)
-                            .putString("target", encodeTarget(target))
-                            .apply()
-                    }
-                }
-        }
-
-        // Automatic reconnect: keep retrying after ANY drop or failed
-        // attempt. ERROR used to be terminal — one failed retry and the app
-        // stayed disconnected until a manual tap, which is exactly what
-        // happened after returning from the background. Retries continue
-        // with capped backoff for as long as a target is desired and the
-        // user hasn't disconnected; an attempt that reached the TV's
-        // on-screen code stops the loop (it needs the user, not a retry).
-        viewModelScope.launch {
-            while (true) {
-                kotlinx.coroutines.delay(1_000)
-                val target = desiredTarget ?: continue
-                if (userStopped) continue
-                val st = connectionState.value
-                if (st == TransportState.CONNECTED) {
-                    reconnectAttempts = 0
-                    continue
-                }
-                if (st == TransportState.CONNECTING || st == TransportState.SCANNING) continue
-                if (st == TransportState.ERROR && pairingNeedsUser()) {
-                    userStopped = true
-                    continue
-                }
-                val now = System.currentTimeMillis()
-                if (now < nextRetryAt) continue
-                reconnectAttempts++
-                nextRetryAt = now + (1_500L * reconnectAttempts).coerceAtMost(20_000L)
-                launchConnect(target)
-            }
-        }
-
-        restoreLastSession()
-    }
-
-    /** Re-establishes the previous session after a process death. */
-    private fun restoreLastSession() {
-        val savedMode = sessionPrefs.getString("mode", null) ?: return
-        val savedTarget = decodeTarget(sessionPrefs.getString("target", null)) ?: return
-        val mode = when (savedMode) {
-            Mode.BLUETOOTH.name -> Mode.BLUETOOTH
-            Mode.WIFI.name -> Mode.WIFI
-            else -> return
-        }
-        // Bluetooth targets carry a MAC in `address`; Wi-Fi targets carry a
-        // host (TV IP or "local" for the bridge) — kind is not the discriminator.
-        if (mode == Mode.BLUETOOTH && savedTarget.address == null) return
-        if (mode == Mode.WIFI && savedTarget.address != null) return
-        _mode.value = mode
-        desiredTarget = savedTarget
-        userStopped = false
-        viewModelScope.launch {
-            kotlinx.coroutines.delay(700)
-            if (connectionState.value == TransportState.DISCONNECTED) connect(savedTarget)
-        }
-    }
-
-    private fun encodeTarget(target: TransportTarget): String = try {
-        org.json.JSONObject().apply {
-            put("id", target.id)
-            put("name", target.name)
-            put("kind", target.kind.name)
-            target.address?.let { put("address", it) }
-            target.host?.let { put("host", it) }
-            target.port?.let { put("port", it) }
-        }.toString()
-    } catch (e: Exception) {
-        ""
-    }
-
-    private fun decodeTarget(raw: String?): TransportTarget? {
-        if (raw.isNullOrEmpty()) return null
-        return try {
-            val json = org.json.JSONObject(raw)
-            TransportTarget(
-                id = json.getString("id"),
-                name = json.getString("name"),
-                kind = DeviceKind.valueOf(json.getString("kind")),
-                address = if (json.has("address")) json.getString("address") else null,
-                host = if (json.has("host")) json.getString("host") else null,
-                port = if (json.has("port")) json.getInt("port") else null,
-            )
-        } catch (e: Exception) {
-            null
-        }
-    }
-
-    fun discover() {
-        viewModelScope.launch {
-            when (_mode.value) {
-                Mode.BLUETOOTH -> bluetooth.discover()
-                Mode.WIFI -> wifi.discover()
-            }
-        }
-    }
-
-    /** Reads the pipe directly from [_mode] — avoids stateIn propagation races. */
-    private fun currentTransport(): InputTransportManager =
-        when (_mode.value) {
-            Mode.BLUETOOTH -> bluetooth
-            Mode.WIFI -> wifi
-        }
-
-    fun connect(target: TransportTarget) {
-        desiredTarget = target
-        userStopped = false
-        reconnectAttempts = 0
-        nextRetryAt = 0L
-        // A manual tap wins: cancel any in-flight (auto) attempt and run now.
-        connectJob?.cancel()
-        val transport = currentTransport()
-        connectJob = viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-            try {
-                transport.connect(target)
-            } catch (e: Exception) {
-                Log.w(TAG, "connect failed: ${e.message}")
-            }
-        }
-    }
-
-    fun disconnect() {
-        userStopped = true
-        desiredTarget = null
-        connectJob?.cancel()
-        currentTransport().disconnect()
-    }
-
-    /** Single-flight connect used by the retry loop (keeps its backoff). */
-    private fun launchConnect(target: TransportTarget) {
-        if (connectJob?.isActive == true) return
-        val transport = currentTransport()
-        connectJob = viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-            try {
-                transport.connect(target)
-            } catch (e: Exception) {
-                Log.w(TAG, "auto connect failed: ${e.message}")
-            }
-        }
-    }
-
-    /** True when the last Wi-Fi attempt reached the TV's on-screen code. */
-    private fun pairingNeedsUser(): Boolean =
-        activeTransport.value.let {
-            it is WifiZeroInstallTransport && it.tvClient.reachedCodePrompt
-        }
-
-    /** Convenience targets used by the Connection Hub quick actions. */
-    fun connectLaptopWithoutBluetooth() {
-        val target = TransportTarget(
-            id = "bridge",
-            name = appCtx.getString(R.string.vm_02),
-            kind = DeviceKind.LAPTOP,
-            host = "local"
-        )
-        _mode.value = Mode.WIFI
-        connect(target)
-    }
-
-    fun submitPairingCode(code: String) = wifi.submitPairingCode(code)
-    fun cancelPairing() = wifi.cancelPairing()
+    private fun currentTransport(): InputTransportManager = connections.transport()
 
     // ------------------------------------------------------------------
     // Snippets
@@ -376,8 +154,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             HidKeymapTranslator.TargetLayout.ARABIC -> HidKeymapTranslator.TargetLayout.ENGLISH
         }
         _keyboardLang.value = next
-        when (_mode.value) {
-            Mode.BLUETOOTH -> {
+        when (mode.value) {
+            ConnectionMode.BLUETOOTH -> {
                 bluetooth.targetLayout = next
                 if (_autoSwitchLayout.value && bluetooth.isRegistered.value) {
                     // Alt+Shift — the shortcut Windows/Linux TVs also accept.
@@ -387,7 +165,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     )
                 }
             }
-            Mode.WIFI -> {
+            ConnectionMode.WIFI -> {
                 if (_autoSwitchLayout.value && wifi.state.value == TransportState.CONNECTED) {
                     wifi.sendLayoutSwitch(winSpace = true)
                 }
@@ -492,17 +270,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         mouseRemainderX -= ix
         mouseRemainderY -= iy
         if (ix == 0 && iy == 0) return
-        when (_mode.value) {
-            Mode.BLUETOOTH -> bluetooth.enqueueMouseMove(ix, iy)
-            Mode.WIFI -> wifi.enqueueDpadMove(ix, iy)
+        when (mode.value) {
+            ConnectionMode.BLUETOOTH -> bluetooth.enqueueMouseMove(ix, iy)
+            ConnectionMode.WIFI -> wifi.enqueueDpadMove(ix, iy)
         }
     }
 
     /** Left/right/middle click. */
     fun clickMouse(buttonBit: Int) {
-        when (_mode.value) {
-            Mode.BLUETOOTH -> bluetooth.sendMouseTap(buttonBit)
-            Mode.WIFI -> viewModelScope.launch {
+        when (mode.value) {
+            ConnectionMode.BLUETOOTH -> bluetooth.sendMouseTap(buttonBit)
+            ConnectionMode.WIFI -> viewModelScope.launch {
                 wifi.sendMouseReport(buttonBit, 0, 0, 0)
                 wifi.sendMouseReport(0, 0, 0, 0)
             }
@@ -512,9 +290,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Vertical scroll steps from a two-finger drag. */
     fun wheel(steps: Int) {
         if (steps == 0) return
-        when (_mode.value) {
-            Mode.BLUETOOTH -> bluetooth.enqueueMouseMove(0, 0, steps)
-            Mode.WIFI -> viewModelScope.launch {
+        when (mode.value) {
+            ConnectionMode.BLUETOOTH -> bluetooth.enqueueMouseMove(0, 0, steps)
+            ConnectionMode.WIFI -> viewModelScope.launch {
                 wifi.sendMouseReport(0, 0, 0, steps)
             }
         }
@@ -522,9 +300,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Sends one translated key stroke (arrows, OK, back, menu…). */
     fun pressKeyStroke(stroke: HidKeymapTranslator.KeyStroke) {
-        when (_mode.value) {
-            Mode.BLUETOOTH -> bluetooth.sendKeyStroke(stroke.usage, stroke.shift)
-            Mode.WIFI -> viewModelScope.launch {
+        when (mode.value) {
+            ConnectionMode.BLUETOOTH -> bluetooth.sendKeyStroke(stroke.usage, stroke.shift)
+            ConnectionMode.WIFI -> viewModelScope.launch {
                 wifi.sendKeyStroke(stroke.usage, stroke.shift)
             }
         }
@@ -532,9 +310,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Sends one consumer-control bit (volume, media, home, back…). */
     fun sendConsumerBit(position: Int) {
-        when (_mode.value) {
-            Mode.BLUETOOTH -> bluetooth.sendConsumerTap(position)
-            Mode.WIFI -> viewModelScope.launch {
+        when (mode.value) {
+            ConnectionMode.BLUETOOTH -> bluetooth.sendConsumerTap(position)
+            ConnectionMode.WIFI -> viewModelScope.launch {
                 wifi.sendConsumerReport(1 shl position)
             }
         }
@@ -546,9 +324,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * closest HID equivalent (or no-ops when the HID spec has none).
      */
     fun pressTvKey(keyCode: Int) {
-        when (_mode.value) {
-            Mode.WIFI -> viewModelScope.launch { wifi.sendKeyCode(keyCode) }
-            Mode.BLUETOOTH -> {
+        when (mode.value) {
+            ConnectionMode.WIFI -> viewModelScope.launch { wifi.sendKeyCode(keyCode) }
+            ConnectionMode.BLUETOOTH -> {
                 // The ordinary-remote keys ride the consumer report: the
                 // kernel maps them to KEY_POWER / KEY_INFO / KEY_VIDEO_NEXT /
                 // KEY_CONTROLPANEL, and Generic.kl maps those onto Android.
@@ -603,6 +381,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun downloadUpdate() {
         val info = _updateState.value.available ?: return
+        if (_updateState.value.downloading != null) return
         // Gate on the "install unknown apps" permission BEFORE downloading —
         // otherwise the user downloads ~13 MB and only then gets thrown into
         // Settings, which read as "the update doesn't install".
@@ -684,22 +463,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * continue the install without making the user tap again.
      */
     fun onAppResumed() {
-        // Returning to the app: if the link died while we were away (the TV
-        // drops idle sockets, the phone dozes), let the retry loop fire
-        // immediately instead of waiting out the backoff — the connection
-        // should be back by the time the user looks at the screen.
-        if (!userStopped && desiredTarget != null) {
-            val st = connectionState.value
-            if (st == TransportState.DISCONNECTED || st == TransportState.ERROR) {
-                nextRetryAt = 0L
-            }
-        }
+        connections.onAppResumed()
         val state = _updateState.value
         val info = state.available ?: return
         if (!state.pendingInstall || state.downloading != null) return
-        if (state.downloadedUrl != info.apkUrl) return
         if (!updater.canInstall()) return
-        launchInstaller(info.apkUrl)
+        if (state.downloadedUrl == info.apkUrl) launchInstaller(info.apkUrl)
+        else downloadUpdate()
     }
 
     /** Fallback: open the release asset in the browser (own loader/installer). */
@@ -719,21 +489,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _updateState.value = _updateState.value.copy(available = null)
     }
 
-    // ------------------------------------------------------------------
-    // Lifecycle
-    // ------------------------------------------------------------------
-    override fun onCleared() {
-        // Close Bluetooth sockets/proxies, TV sockets, NSD and the bridge.
-        try {
-            bluetooth.release()
-        } catch (e: Exception) {
-            Log.w(TAG, "bt release failed", e)
-        }
-        try {
-            wifi.release()
-        } catch (e: Exception) {
-            Log.w(TAG, "wifi release failed", e)
-        }
-        super.onCleared()
-    }
+    // Connection cleanup is intentionally NOT tied to onCleared(): a
+    // configuration change or closing the UI must not close a live session.
 }

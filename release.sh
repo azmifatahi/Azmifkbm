@@ -16,11 +16,14 @@ if ! git diff --quiet || ! git diff --cached --quiet; then
   exit 1
 fi
 
-sed -i "s/^VERSION_NAME=.*/VERSION_NAME=$VERSION/" gradle.properties
+IFS='.' read -r MAJ MIN PAT <<< "$VERSION"
+CODE=$(( MAJ * 10000 + MIN * 100 + PAT ))
+sed -i "s/^VERSION_NAME=.*/VERSION_NAME=$VERSION/; s/^VERSION_CODE=.*/VERSION_CODE=$CODE/" gradle.properties
 git add gradle.properties
 git commit -m "release: v$VERSION"
 git tag "v$VERSION"
-git push origin HEAD "v$VERSION"
+BRANCH=$(git branch --show-current)
+git push origin "$BRANCH" "v$VERSION"
 
 echo "Pushed v$VERSION (branch + tag)."
 echo "→ GitHub Actions now builds the signed APK and publishes the release;"

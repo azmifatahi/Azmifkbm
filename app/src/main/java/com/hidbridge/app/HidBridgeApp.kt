@@ -2,8 +2,11 @@ package com.hidbridge.app
 
 import android.app.Application
 import android.content.Context
+import com.hidbridge.app.transport.ConnectionController
 
 class HidBridgeApp : Application() {
+
+    val connections: ConnectionController by lazy { ConnectionController(this) }
 
     companion object {
         lateinit var instance: HidBridgeApp
